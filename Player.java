@@ -550,6 +550,41 @@ public class Player extends Activity {
     Toast.makeText(this,"Прошивка не открывает настройки",1).show();
    }).setNegativeButton("Закрыть",null).show();
  }
+ void sharePlayer(){
+  Dialog dialog=new Dialog(this,android.R.style.Theme_Material_NoActionBar);
+  LinearLayout page=new LinearLayout(this);
+  boolean wide=getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+  page.setOrientation(wide?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+  page.setBackgroundColor(BG);page.setPadding(dp(14),dp(12),dp(14),dp(12));
+  ImageView qr=new ImageView(this);
+  qr.setContentDescription("QR-код для скачивания Автоплеера");
+  qr.setScaleType(ImageView.ScaleType.FIT_CENTER);
+  try(java.io.InputStream in=getAssets().open("download.png")){
+   android.graphics.Bitmap image=android.graphics.BitmapFactory.decodeStream(in);
+   android.graphics.drawable.BitmapDrawable drawable=new android.graphics.drawable.BitmapDrawable(getResources(),image);
+   drawable.setFilterBitmap(false);qr.setImageDrawable(drawable);
+  }catch(java.io.IOException e){Update.toast(this,"Используйте ссылку для скачивания");}
+  page.addView(qr,new LinearLayout.LayoutParams(wide?0:-1,wide?-1:0,1));
+  ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+  page.addView(scroll,new LinearLayout.LayoutParams(wide?0:-1,wide?-1:0,wide?1.13f:1f));
+  LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setGravity(Gravity.CENTER);
+  box.setPadding(dp(10),dp(4),dp(4),dp(4));scroll.addView(box);
+  TextView heading=new TextView(this);heading.setText("Скачать Автоплеер");heading.setTextSize(25);
+  heading.setGravity(Gravity.CENTER);heading.setTextColor(GREEN);box.addView(heading);
+  TextView help=new TextView(this);help.setText("Наведите камеру телефона на QR-код, чтобы скачать последнюю версию APK.");
+  help.setTextColor(0xfff3f8ff);help.setTextSize(18);help.setGravity(Gravity.CENTER);
+  help.setPadding(0,dp(9),0,dp(8));box.addView(help);
+  TextView link=new TextView(this);link.setText(Update.LINK);link.setTextColor(GREEN);
+  link.setTextSize(16);link.setGravity(Gravity.CENTER);link.setPadding(0,dp(4),0,dp(12));
+  link.setOnClickListener(v->{
+   try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(Update.LINK)));}
+   catch(RuntimeException e){Update.copy(this);}
+  });box.addView(link);
+  LinearLayout actions=new LinearLayout(this);box.addView(actions,-1,dp(62));
+  label(actions,"Копировать ссылку",1.65f,19,v->Update.copy(this));
+  label(actions,"Закрыть",1,19,v->dialog.dismiss());
+  dialog.setContentView(page);dialog.show();
+ }
  void settings(){
   LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setBackgroundColor(BG);
   AlertDialog d=new AlertDialog.Builder(this).setTitle("Настройки")
@@ -558,13 +593,14 @@ public class Player extends Activity {
   info.setPadding(dp(16),dp(10),dp(16),dp(10));
   info.setText("Общая папка — "+(engine.root==null?"не выбрана":DocumentsContract.getTreeDocumentId(engine.root)));
   box.addView(info);
-  for(int i=0;i<5;i++){
+  for(int i=0;i<6;i++){
    LinearLayout line=new LinearLayout(this);box.addView(line,new LinearLayout.LayoutParams(-1,dp(66)));
    if(i==0)label(line,"Выбрать общую папку",1,22,v->{d.dismiss();pick();});
    else if(i==1)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==2)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==3)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else label(line,"Обновить · v1.16",1,22,v->{d.dismiss();update();});
+   else if(i==4)label(line,"Обновить · v1.17",1,22,v->{d.dismiss();update();});
+   else label(line,"Поделиться приложением · QR",1,21,v->{d.dismiss();sharePlayer();}).setTextColor(GREEN);
   }
   ScrollView scroll=new ScrollView(this);scroll.addView(box);d.setView(scroll);d.show();
  }
