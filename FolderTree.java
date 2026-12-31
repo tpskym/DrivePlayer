@@ -2,6 +2,10 @@ package local.drive.player;
 import java.util.*;
 
 final class FolderTree {
+ static int neighbor(int group,int delta,int count){return Math.floorMod(group+delta,count);}
+ static String caption(String path,String rootName){
+  return path.isEmpty()?rootName:path.substring(path.lastIndexOf('/')+1);
+ }
  final String name;
  final FolderTree parent;
  final Map<String,FolderTree> children=new LinkedHashMap<>();

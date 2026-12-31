@@ -187,7 +187,7 @@ public class Playback extends Service {
   });
  }
  void step(int d){if(!songs.isEmpty()){failed=0;load(index+d,0);}}
- void jump(int d){if(!folders.isEmpty()){failed=0;load(folders.get(Math.floorMod(group+d,folders.size())),0);}}
+ void jump(int d){if(!folders.isEmpty()){failed=0;load(folders.get(FolderTree.neighbor(group,d,folders.size())),0);}}
  void release(){
   ui.removeCallbacks(periodicSave);ready=want=false;if(mp!=null){mp.release();mp=null;}
  }

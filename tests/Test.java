@@ -38,6 +38,11 @@ class Test {
   assert Gestures.moved(12,0,8)&&Gestures.direction(12,0)==Gestures.NONE;
   assert Gestures.moved(-7,7,8);
   assert Gestures.moved(86,1,8)&&Gestures.direction(86,1)==Gestures.NEXT;
+  assert FolderTree.neighbor(0,-1,8)==7;
+  assert FolderTree.neighbor(7,1,8)==0;
+  assert FolderTree.neighbor(0,1,2)==FolderTree.neighbor(0,-1,2);
+  assert FolderTree.caption("/Артист/Альбом 1990","Музыка").equals("Альбом 1990");
+  assert FolderTree.caption("","Музыка").equals("Музыка");
   System.out.println("Library and gestures OK");
  }
 }
