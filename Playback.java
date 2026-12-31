@@ -146,8 +146,9 @@ public class Playback extends Service {
      while(token==generation&&c!=null&&c.moveToNext()){
       String key=c.getString(0),name=c.getString(1),type=c.getString(2);
       if(name==null||key==null)continue;
-      if(MIME_TYPE_DIR.equals(type))todo.add(new String[]{key,dir[1]+"/"+name});
-      else if(formats.contains(name.substring(name.lastIndexOf('.')+1).toLowerCase(Locale.ROOT)))
+      if(MIME_TYPE_DIR.equals(type)){
+       if(!Library.systemFolder(name))todo.add(new String[]{key,dir[1]+"/"+name});
+      }else if(Library.audio(name))
        list.add(new Song(dir[1],name,DocumentsContract.buildDocumentUriUsingTree(u,key)));
      }
     }catch(RuntimeException ignored){}
@@ -172,13 +173,17 @@ public class Playback extends Service {
    });
   });
  }
- static final Set<String> formats=new HashSet<>(Arrays.asList("mp3","wav","flac","m4a","aac","ogg","opus","amr","mp4a","oga"));
  void step(int d){if(!songs.isEmpty()){failed=0;load(index+d,0);}}
  void jump(int d){if(!folders.isEmpty()){failed=0;load(folders.get(Math.floorMod(group+d,folders.size())),0);}}
  void release(){
   ui.removeCallbacks(periodicSave);ready=want=false;if(mp!=null){mp.release();mp=null;}
  }
  void load(int i,int offset){
+  failed=0;attempt(i,offset);
+ }
+ int attemptId;
+ void attempt(int i,int offset){
+  attemptId++;
   release();interrupted=false;want=true;position=offset;
   index=Math.floorMod(i,songs.size());Song s=songs.get(index);
   int g=Collections.binarySearch(folders,index);group=g>=0?g:-g-2;
@@ -187,8 +192,8 @@ public class Playback extends Service {
   name=s.name;duration=0;
   MediaPlayer p=mp=new MediaPlayer();
   p.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);
-  publish();
-  p.setOnErrorListener((m,a,b)->{error(m);return true;});
+  if(failed==0||!foreground)publish();
+  p.setOnErrorListener((m,a,b)->{error(m,"Ошибка аудио "+a+"/"+b);return true;});
   p.setOnCompletionListener(m->{if(mp==m&&ready)step(1);});
   p.setOnPreparedListener(m->{
    if(mp!=m)return;
@@ -199,15 +204,31 @@ public class Playback extends Service {
     m.seekTo(position,MediaPlayer.SEEK_CLOSEST);
    }else prepared();
   });
-  try{p.setDataSource(this,s.uri);p.prepareAsync();}catch(Exception e){error(p);}
+  try{
+   try(ParcelFileDescriptor fd=getContentResolver().openFileDescriptor(s.uri,"r")){
+    if(fd==null)throw new java.io.FileNotFoundException();
+    p.setDataSource(fd.getFileDescriptor());
+   }
+   p.prepareAsync();
+  }catch(SecurityException denied){error(p,"Нет доступа к файлу");}
+   catch(Exception e){
+    try{p.reset();p.setDataSource(this,s.uri);p.prepareAsync();}
+    catch(Exception second){error(p,"Не удалось открыть файл");}
+   }
  }
  void prepared(){ready=true;save();if(want)start();else publish();}
- void error(MediaPlayer p){
+ void error(MediaPlayer p,String reason){
   if(mp!=p)return;
   release();
-  if(++failed>=Math.min(10,songs.size())){name="Проверьте накопитель или формат";refresh();hide();return;}
-  int token=generation;
-  ui.postDelayed(()->{if(token==generation&&mp==null)load(index+1,0);},180);
+  int next=Library.next(index,++failed,songs.size());
+  if(next<0){
+   name=reason+" · "+songs.get(index).name;
+   directory="Не удалось проиграть "+failed+" файлов";
+   refresh();hide();return;
+  }
+  if(failed==1||failed%20==0){name="Поиск доступного трека… "+failed+" / "+songs.size();refresh();}
+  int token=generation,id=attemptId;
+  ui.postDelayed(()->{if(token==generation&&id==attemptId&&mp==null)attempt(next,0);},35);
  }
  void start(){
   want=true;

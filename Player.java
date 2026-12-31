@@ -93,7 +93,7 @@ public class Player extends Activity {
   for(int i=0;i<2;i++){
    LinearLayout line=new LinearLayout(this);box.addView(line,new LinearLayout.LayoutParams(-1,dp(66)));
    if(i==0)label(line,"Выбрать общую папку",1,22,v->{d.dismiss();pick();});
-   else label(line,"Обновить · v1.3",1,22,v->{d.dismiss();update();});
+   else label(line,"Обновить · v1.4",1,22,v->{d.dismiss();update();});
   }
   ScrollView scroll=new ScrollView(this);scroll.addView(box);d.setView(scroll);d.show();
  }
