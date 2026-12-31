@@ -43,10 +43,11 @@ public class Player extends Activity {
   destinationName(backFolder,-1);destinationName(forwardFolder,1);
   title.setText(engine.name);
   if(engine.mp!=null&&!engine.folders.isEmpty()){
-   String caption=FolderTree.caption(engine.songs.get(engine.index).folder,"Основная папка");
-   android.text.SpannableString header=new android.text.SpannableString(caption+"   "+(engine.group+1)+" / "+engine.folders.size());
-   header.setSpan(new android.text.style.ForegroundColorSpan(0xffadc1d4),caption.length(),header.length(),0);
-   header.setSpan(new android.text.style.RelativeSizeSpan(.8f),caption.length(),header.length(),0);
+   String caption=FolderTree.caption(engine.songs.get(engine.index).folder,engine.rootName);
+   String prefix="Текущая папка · "+(engine.group+1)+" из "+engine.folders.size();
+   android.text.SpannableString header=new android.text.SpannableString(prefix+"\n"+caption);
+   header.setSpan(new android.text.style.ForegroundColorSpan(0xffadc1d4),0,prefix.length(),0);
+   header.setSpan(new android.text.style.RelativeSizeSpan(.72f),0,prefix.length(),0);
    folder.setText(header);
   }else folder.setText(engine.directory);
   play.setContentDescription(engine.want?"Пауза":"Воспроизвести");play.invalidate();
@@ -90,7 +91,7 @@ public class Player extends Activity {
     ink.setColor(GREEN);c.drawCircle(b.exactCenterX(),b.exactCenterY(),radius*.91f,ink);
     ink.setColor(BG);
    }
-   float scale=Math.min(dp(kind==0?66:kind==2||kind==4||kind==5?36:Math.abs(kind)==3?64:52),Math.min(b.width(),b.height())*(kind==0?.48f:.91f))/48f;
+   float scale=Math.min(dp(kind==0?66:kind==2||kind==4||kind==5?36:Math.abs(kind)==3?44:52),Math.min(b.width(),b.height())*(kind==0?.48f:.91f))/48f;
    c.save();c.translate(b.exactCenterX(),b.exactCenterY());c.scale(kind==-1||kind==-8?-scale:scale,scale);
    if(kind==4){
     for(int j=0;j<8;j++){c.drawRoundRect(-3,-20,3,-12,1,1,ink);c.rotate(45);}
@@ -164,13 +165,8 @@ public class Player extends Activity {
  TextView symbol(LinearLayout r,int kind,String description,float weight,View.OnClickListener tap){
   TextView v=control(r,"",weight,20,kind==0?GREEN:PANEL,tap);
   if(Math.abs(kind)<=1||Math.abs(kind)==3)v.setBackground(null);
-  v.setForeground(new Icon(kind,kind==0?BG:kind==2?GREEN:0xfff0f6ff));
+  v.setForeground(new Icon(kind,kind==0?BG:kind==2?GREEN:Math.abs(kind)==3?0xffadc1d4:0xfff0f6ff));
   v.setContentDescription(description);return v;
- }
- void separator(LinearLayout row){
-  View line=new View(this);line.setBackgroundColor(0xff2b4157);
-  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(1),dp(42));
-  lp.gravity=Gravity.CENTER_VERTICAL;row.addView(line,lp);
  }
  TextView backFolder,forwardFolder;
  TextView fixed(TextView v,int width,int height){
@@ -203,12 +199,7 @@ public class Player extends Activity {
   if(enabled){
    int group=FolderTree.neighbor(engine.group,direction,count);
    String path=engine.songs.get(engine.folders.get(group)).folder;
-   String rootName="Основная папка";
-   if(path.isEmpty()&&engine.root!=null){
-    String id=DocumentsContract.getTreeDocumentId(engine.root);
-    String leaf=id.substring(Math.max(id.lastIndexOf('/'),id.lastIndexOf(':'))+1);
-    if(!leaf.isEmpty())rootName=leaf;
-   }
+   String rootName=engine.rootName;
    text=FolderTree.caption(path,rootName);
    int other=FolderTree.neighbor(engine.group,-direction,count);
    if(other!=group&&!path.isEmpty()&&text.equals(FolderTree.caption(engine.songs.get(engine.folders.get(other)).folder,rootName)))
@@ -226,29 +217,40 @@ public class Player extends Activity {
   LinearLayout r=row(main,1);
   folder=label(r,"Автоплеер",1.48f,23,null);
   folder.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);folder.setPadding(dp(5),0,0,0);
-  folder.setEllipsize(android.text.TextUtils.TruncateAt.START);
-  folder.setCompoundDrawables(small(7,GREEN,32),null,null,null);folder.setCompoundDrawablePadding(dp(8));
+  folder.setSingleLine(false);folder.setMaxLines(2);folder.setHorizontallyScrolling(false);
+  folder.setIncludeFontPadding(false);folder.setEllipsize(android.text.TextUtils.TruncateAt.END);
+  folder.setCompoundDrawables(small(6,GREEN,32),null,null,null);folder.setCompoundDrawablePadding(dp(8));
   TextView pick=control(r,"Выбрать папку",1.12f,21,PANEL,v->showFolders());
   if(getResources().getConfiguration().screenWidthDp>=650){
    pick.setPadding(dp(12),0,dp(8),0);pick.setCompoundDrawables(small(6,GREEN,32),null,null,null);
   }
   fixed(symbol(r,4,"Настройки",1,v->settings()),64,0);
   fixed(symbol(r,2,"Приложения",1,v->showApps()),64,0);
-  title=label(row(main,.88f),"Укажите общую папку в настройках",1,34,null);
+  r=row(main,1.12f);
+  fixed(symbol(r,-3,"Назад на 10 секунд",1,v->skip(-1)),76,0);
+  title=label(r,"Укажите общую папку в настройках",1,34,null);
+  title.setSingleLine(false);title.setMaxLines(2);title.setHorizontallyScrolling(false);
+  title.setIncludeFontPadding(false);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+  title.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+  fixed(symbol(r,3,"Вперёд на 10 секунд",1,v->skip(1)),76,0);
   title.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
-  time=label(row(main,.53f),"0:00  /  0:00",1,23,null);time.setTextColor(0xffadc1d4);
+  time=label(row(main,.46f),"0:00  /  0:00",1,23,null);time.setTextColor(0xffadc1d4);
   time.setFontFeatureSettings("tnum");time.setIncludeFontPadding(false);
   ((LinearLayout.LayoutParams)time.getLayoutParams()).setMargins(0,0,0,0);
-  r=row(main,2.18f);
+  r=row(main,2.01f);
   GradientDrawable strip=new GradientDrawable();strip.setColor(0xff142335);strip.setCornerRadius(dp(62));
   r.setBackground(new android.graphics.drawable.InsetDrawable(strip,dp(4),dp(13),dp(4),dp(13)));
-  symbol(r,-3,"Назад на 10 секунд",1,v->skip(-1));
-  separator(r);
   symbol(r,-1,"Предыдущий трек",1,v->engine.step(-1));
   play=symbol(r,0,"Воспроизвести",1.15f,v->{if(engine.root==null&&engine.songs.isEmpty())settings();else engine.toggle();});
   symbol(r,1,"Следующий трек",1,v->engine.step(1));
-  separator(r);
-  symbol(r,3,"Вперёд на 10 секунд",1,v->skip(1));
+  r.addOnLayoutChangeListener((panel,x,y,end,bottom,ox,oy,oe,ob)->{
+   int diameter=Math.min(bottom-y,(end-x)/3);
+   LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)play.getLayoutParams();
+   if(lp.width!=diameter&&diameter>0){
+    lp.width=diameter;lp.weight=0;play.setLayoutParams(lp);
+    panel.post(panel::requestLayout);
+   }
+  });
   r=row(main,1.42f);
   backFolder=destination(r,-1);
   night=fixed(symbol(r,5,"Ночной режим",1,v->toggleNight()),54,54);
@@ -543,7 +545,7 @@ public class Player extends Activity {
    else if(i==1)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==2)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==3)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else label(line,"Обновить · v1.13",1,22,v->{d.dismiss();update();});
+   else label(line,"Обновить · v1.14",1,22,v->{d.dismiss();update();});
   }
   ScrollView scroll=new ScrollView(this);scroll.addView(box);d.setView(scroll);d.show();
  }

@@ -141,6 +141,15 @@ public class Playback extends Service {
   }catch(Exception ignored){}
   songs.add(new Song("/Открытый файл",display==null?"Аудио":display,uri));folders.add(0);load(0,0);
  }
+ String rootName="Основная папка";
+ String readRootName(Uri u,String id){
+  try(Cursor c=getContentResolver().query(DocumentsContract.buildDocumentUriUsingTree(u,id),
+     new String[]{COLUMN_DISPLAY_NAME},null,null,null)){
+   if(c!=null&&c.moveToFirst()&&!c.isNull(0)&&!c.getString(0).isEmpty())return c.getString(0);
+  }catch(RuntimeException ignored){}
+  String leaf=id.substring(Math.max(id.lastIndexOf('/'),id.lastIndexOf(':'))+1);
+  return leaf.isEmpty()?"Основная папка":leaf;
+ }
  void scan(Uri u,boolean restore){scan(u,restore,restore?4:0);}
  void scan(Uri u,boolean restore,int retries){
   int token=++generation;
@@ -151,6 +160,7 @@ public class Playback extends Service {
    ArrayList<Song> list=new ArrayList<>();
    ArrayDeque<String[]> todo=new ArrayDeque<>();HashSet<String> seen=new HashSet<>();
    String id=DocumentsContract.getTreeDocumentId(u);
+   String rootLabel=readRootName(u,id);
    todo.add(new String[]{id,""});
    while(token==generation&&!todo.isEmpty()&&!Thread.currentThread().isInterrupted()){
     String[] dir=todo.remove();if(!seen.add(dir[0]))continue;
@@ -175,7 +185,7 @@ public class Playback extends Service {
      return;
     }
     if(list.isEmpty()){name="Нет музыки или нет доступа";refresh();hide();return;}
-    songs=list;int selected=0,offset=0;
+    rootName=rootLabel;songs=list;int selected=0,offset=0;
     String last=restore?prefs.getString("song",""):"";
     for(int i=0;i<list.size();i++){
      Song s=list.get(i);
@@ -201,7 +211,7 @@ public class Playback extends Service {
   index=Math.floorMod(i,songs.size());Song s=songs.get(index);
   int g=Collections.binarySearch(folders,index);group=g>=0?g:-g-2;
   String path=s.folder;
-  directory=(group+1)+" / "+folders.size()+"   "+(path.isEmpty()?"Основная папка":path.substring(path.lastIndexOf('/')+1));
+  directory=(group+1)+" / "+folders.size()+"   "+FolderTree.caption(path,rootName);
   name=s.name;duration=0;
   MediaPlayer p=mp=new MediaPlayer();
   p.setWakeMode(this,PowerManager.PARTIAL_WAKE_LOCK);
