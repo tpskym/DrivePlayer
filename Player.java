@@ -84,6 +84,10 @@ public class Player extends Activity {
   label(r,"‹  Папка",1,29,v->engine.jump(-1));
   night=label(r,"Ночь",.65f,24,v->toggleNight());night.setTextColor(GREEN);
   label(r,"Папка  ›",1,29,v->engine.jump(1));
+  nightShade=getSharedPreferences("controls",0).getInt("nightShade",65);
+  shade=new View(this);shade.setBackgroundColor(0xff000000);shade.setVisibility(View.GONE);
+  shade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+  addContentView(shade,new ViewGroup.LayoutParams(-1,-1));
   bindService(new Intent(this,Playback.class),connection,BIND_AUTO_CREATE);
  }
  protected void onNewIntent(Intent intent){
@@ -122,6 +126,20 @@ public class Player extends Activity {
  float downX,downY,volumeY;
  boolean tracking,consumed,volumeGesture;
  TextView night;
+ View shade;
+ int nightShade;
+ boolean shadeChanged;
+ final Runnable restoreNightLabel=()->night.setText(this.dim?"День":"Ночь");
+ void saveShade(){
+  if(!shadeChanged)return;
+  getSharedPreferences("controls",0).edit().putInt("nightShade",nightShade).apply();
+  shadeChanged=false;
+ }
+ void showShade(){
+  shade.setAlpha(nightShade/100f);
+  shade.setVisibility(dim?View.VISIBLE:View.GONE);
+  shade.bringToFront();
+ }
  boolean right,dim;
  float previous=-1f;
  int method;
@@ -137,13 +155,20 @@ public class Player extends Activity {
  void toggleNight(){
   if(!dim){previous=getWindow().getAttributes().screenBrightness;brightness(.01f);}
   else brightness(previous);
-  dim=!dim;night.setText(dim?"День":"Ночь");
+  dim=!dim;showShade();
+  ui.removeCallbacks(restoreNightLabel);restoreNightLabel.run();
  }
  void changeVolume(float y,float density){
   int steps=Gestures.steps((volumeY-y)/density);
   if(steps==0)return;
   volumeY-=steps*32*density;
   if(right){
+   if(dim){
+    nightShade=Gestures.nightShade(nightShade,steps);shadeChanged=true;showShade();
+    night.setText("−"+nightShade+"%");
+    ui.removeCallbacks(restoreNightLabel);ui.postDelayed(restoreNightLabel,900);
+    return;
+   }
    float current=getWindow().getAttributes().screenBrightness;
    if(current<0)current=android.provider.Settings.System.getInt(getContentResolver(),"screen_brightness",128)/255f;
    float level=Gestures.brightness(current,steps);
@@ -215,6 +240,7 @@ public class Player extends Activity {
  }
  public boolean dispatchTouchEvent(MotionEvent event){
   int action=event.getActionMasked();
+  if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)saveShade();
   float density=getResources().getDisplayMetrics().density;
   if(action==MotionEvent.ACTION_DOWN){
    consumed=volumeGesture=false;tracking=drawer==null&&engine!=null;
@@ -236,7 +262,7 @@ public class Player extends Activity {
     consumed=true;tracking=false;
     MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);
     super.dispatchTouchEvent(cancel);cancel.recycle();
-    if(gesture==Gestures.VOLUME){volumeGesture=true;changeVolume(event.getY(),density);}
+    if(gesture==Gestures.VOLUME){volumeGesture=true;changeVolume(event.getY(),density);if(action==MotionEvent.ACTION_UP)saveShade();}
     else engine.step(gesture==Gestures.NEXT?1:-1);
     return true;
    }
@@ -265,6 +291,7 @@ public class Player extends Activity {
   grid.setPadding(dp(6),0,dp(6),dp(6));grid.setVerticalSpacing(dp(5));grid.setHorizontalSpacing(dp(5));
   page.addView(grid,new LinearLayout.LayoutParams(-1,0,1));
   addContentView(page,new ViewGroup.LayoutParams(-1,-1));
+  if(dim)showShade();
   page.setTranslationX(getWindow().getDecorView().getWidth());page.animate().translationX(0).setDuration(160).start();
   android.content.pm.PackageManager pm=getPackageManager();
   new Thread(()->{
@@ -335,7 +362,7 @@ public class Player extends Activity {
    else if(i==1)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==2)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==3)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else label(line,"Обновить · v1.9",1,22,v->{d.dismiss();update();});
+   else label(line,"Обновить · v1.10",1,22,v->{d.dismiss();update();});
   }
   ScrollView scroll=new ScrollView(this);scroll.addView(box);d.setView(scroll);d.show();
  }
@@ -441,7 +468,7 @@ public class Player extends Activity {
   if(visible&&engine!=null&&engine.mp!=null&&!engine.want&&!engine.interrupted)engine.start();
  }
  protected void onStart(){super.onStart();visible=true;continuePlayback();ui.post(tick);}
- protected void onPause(){if(engine!=null)engine.checkpoint();super.onPause();}
+ protected void onPause(){saveShade();if(engine!=null)engine.checkpoint();super.onPause();}
  protected void onStop(){visible=false;ui.removeCallbacks(tick);if(engine!=null)engine.checkpoint();super.onStop();}
  protected void onDestroy(){if(engine!=null)engine.redraw=null;unbindService(connection);super.onDestroy();}
 }

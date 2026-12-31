@@ -26,6 +26,10 @@ class Test {
   assert Gestures.steps(38)==1&&Gestures.steps(-68)==-2;
   assert !Gestures.right(399,800)&&Gestures.right(400,800);
   assert Gestures.brightness(.02f,-1)==.01f&&Gestures.brightness(.98f,1)==1f;
+  assert Gestures.nightShade(65,-1)==70;
+  assert Gestures.nightShade(65,1)==60;
+  assert Gestures.nightShade(85,-5)==90;
+  assert Gestures.nightShade(5,5)==0;
   System.out.println("Library and gestures OK");
  }
 }

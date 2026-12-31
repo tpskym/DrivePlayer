@@ -10,6 +10,9 @@ final class Gestures {
  }
  static boolean right(float x,int width){return x>=width/2f;}
  static float brightness(float level,int steps){return Math.max(.01f,Math.min(1f,level+.08f*steps));}
+ static int nightShade(int shade,int steps){
+  return Math.max(0,Math.min(90,shade-steps*5));
+ }
  static int steps(float distance){
   return (int)(distance/32f);
  }
