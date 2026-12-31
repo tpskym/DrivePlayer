@@ -14,13 +14,22 @@ import java.util.concurrent.*;
 import static android.provider.DocumentsContract.Document.*;
 
 public class Player extends Activity {
- static final int BG=0xff0c151f, PANEL=0xff203345, GREEN=0xff62e3bc;
+ static final int BG=0xff0d141d, PANEL=0xff1e2d3e, GREEN=0xff68e5c0;
  Handler ui=new Handler(Looper.getMainLooper());
- TextView title,folder,time,play,choose;
- SeekBar bar;
+ TextView title,folder,time,play;
  Playback engine;
  Uri pending;
- boolean drag;
+ MediaPlayer lastSeekPlayer;
+ long lastSeekAt;
+ int lastTarget;
+ void skip(int direction){
+  if(!engine.ready||engine.mp==null)return;
+  long now=SystemClock.elapsedRealtime();
+  int from=lastSeekPlayer==engine.mp&&now-lastSeekAt<600?lastTarget:engine.mp.getCurrentPosition();
+  lastSeekAt=now;lastSeekPlayer=engine.mp;
+  lastTarget=Gestures.skip(from,engine.duration,direction);
+  engine.seek(lastTarget);
+ }
  final ServiceConnection connection=new ServiceConnection(){
   public void onServiceConnected(ComponentName n,IBinder b){
    engine=((Playback.Link)b).get();engine.redraw=Player.this::render;
@@ -32,8 +41,8 @@ public class Player extends Activity {
  void render(){
   if(engine==null)return;
   title.setText(engine.name);folder.setText(engine.directory);
-  play.setText(engine.want?"Ⅱ":"▶");bar.setMax(Math.max(1,engine.duration));
-  bar.setProgress(engine.position);clock(engine.position);
+  play.setContentDescription(engine.want?"Пауза":"Воспроизвести");play.invalidate();
+  clock(engine.position);
  }
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  LinearLayout row(LinearLayout parent,float weight){
@@ -54,6 +63,60 @@ public class Player extends Activity {
   }
   return v;
  }
+ // Scalable controls, independent of the fonts installed on the head unit.
+ class Icon extends android.graphics.drawable.Drawable {
+  final android.graphics.Paint ink=new android.graphics.Paint(3);
+  final android.graphics.Path triangle=new android.graphics.Path();
+  final int kind;
+  final android.graphics.RectF arc=new android.graphics.RectF(-17,-15,17,19);
+  Icon(int kind,int color){
+   this.kind=kind;ink.setColor(color);
+   triangle.moveTo(-11,-17);triangle.lineTo(16,0);triangle.lineTo(-11,17);triangle.close();
+   ink.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+  }
+  public void draw(android.graphics.Canvas c){
+   android.graphics.Rect b=getBounds();
+   float scale=Math.min(dp(kind==2?32:kind==0?66:Math.abs(kind)==3?64:52),Math.min(b.width(),b.height())*.78f)/48f;
+   c.save();c.translate(b.exactCenterX(),b.exactCenterY());c.scale(kind==-1?-scale:scale,scale);
+   if(Math.abs(kind)==3){
+    c.save();if(kind<0)c.scale(-1,1);
+    ink.setStyle(android.graphics.Paint.Style.STROKE);ink.setStrokeWidth(3.2f);
+    ink.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+    c.drawArc(arc,-47,321,false,ink);
+    c.drawLine(-4,-21,2,-15,ink);c.drawLine(-4,-9,2,-15,ink);
+    c.restore();ink.setStyle(android.graphics.Paint.Style.FILL);ink.setTextSize(15);
+    ink.setFakeBoldText(true);ink.setTextAlign(android.graphics.Paint.Align.CENTER);
+    c.drawText("10",0,8,ink);
+   }else if(kind==2){
+    for(int x=-19;x<10;x+=22)for(int y=-19;y<10;y+=22)c.drawRoundRect(x,y,x+16,y+16,4,4,ink);
+   }else if(kind==0&&engine!=null&&engine.want){
+    c.drawRoundRect(-13,-17,-4,17,2,2,ink);c.drawRoundRect(4,-17,13,17,2,2,ink);
+   }else{
+    if(kind!=0){c.drawRoundRect(11,-15,17,15,2,2,ink);c.translate(-6,0);c.scale(.88f,.88f);}
+    ink.setStyle(android.graphics.Paint.Style.FILL_AND_STROKE);ink.setStrokeWidth(3);
+    c.drawPath(triangle,ink);ink.setStyle(android.graphics.Paint.Style.FILL);
+   }
+   c.restore();
+  }
+  public void setAlpha(int a){ink.setAlpha(a);}
+  public void setColorFilter(android.graphics.ColorFilter f){ink.setColorFilter(f);}
+  public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+ }
+ TextView control(LinearLayout row,String text,float weight,int size,int fill,View.OnClickListener tap){
+  TextView v=label(row,text,weight,size,view->{
+   view.animate().cancel();view.setAlpha(.76f);view.animate().alpha(1f).setDuration(125).start();
+   tap.onClick(view);
+  });
+  GradientDrawable shape=new GradientDrawable();shape.setColor(fill);
+  shape.setCornerRadius(dp(fill==GREEN?28:18));v.setBackground(shape);
+  v.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
+  return v;
+ }
+ TextView symbol(LinearLayout r,int kind,String description,float weight,View.OnClickListener tap){
+  TextView v=control(r,"",weight,20,kind==0?GREEN:PANEL,tap);
+  v.setForeground(new Icon(kind,kind==0?BG:kind==2?GREEN:0xfff0f6ff));
+  v.setContentDescription(description);return v;
+ }
  protected void onCreate(Bundle b){
   super.onCreate(b);
   method=getSharedPreferences("controls",0).getInt("method",1);
@@ -61,29 +124,29 @@ public class Player extends Activity {
   LinearLayout main=new LinearLayout(this);main.setOrientation(1);main.setBackgroundColor(BG);
   main.setPadding(dp(6),0,dp(6),dp(4));setContentView(main);
   LinearLayout r=row(main,1);
-  folder=label(r,"Автоплеер",1.55f,26,null);folder.setTextColor(GREEN);
-  choose=label(r,"Выбрать папку",1,24,v->showFolders());
-  label(r,"Настройки",.86f,22,v->settings());
-  title=label(row(main,1.15f),"Укажите общую папку в настройках",1,36,null);
-  r=row(main,.83f);
-  bar=new SeekBar(this);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
-  bar.setThumbTintList(android.content.res.ColorStateList.valueOf(GREEN));
-  r.addView(bar,new LinearLayout.LayoutParams(0,-1,1.9f));
-  time=label(r,"0:00 / 0:00",.95f,21,null);
-  label(r,"Приложения",1.08f,22,v->showApps()).setTextColor(GREEN);
-  bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-   public void onStartTrackingTouch(SeekBar s){drag=true;}
-   public void onStopTrackingTouch(SeekBar s){drag=false;if(engine!=null)engine.seek(s.getProgress());}
-   public void onProgressChanged(SeekBar s,int n,boolean user){if(user)clock(n);}
-  });
-  r=row(main,1.65f);
-  label(r,"│◀",1,42,v->engine.step(-1)).setContentDescription("Предыдущий трек");
-  play=label(r,"▶",1.35f,52,v->{if(engine.root==null&&engine.songs.isEmpty())settings();else engine.toggle();});play.setBackgroundTintList(android.content.res.ColorStateList.valueOf(GREEN));play.setTextColor(BG);
-  label(r,"▶│",1,42,v->engine.step(1)).setContentDescription("Следующий трек");
-  r=row(main,1.15f);
-  label(r,"‹  Папка",1,29,v->engine.jump(-1));
-  night=label(r,"Ночь",.65f,24,v->toggleNight());night.setTextColor(GREEN);
-  label(r,"Папка  ›",1,29,v->engine.jump(1));
+  folder=label(r,"Автоплеер",1.48f,24,null);folder.setTextColor(GREEN);
+  folder.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);folder.setPadding(dp(10),0,dp(4),0);
+  folder.setEllipsize(android.text.TextUtils.TruncateAt.START);
+  control(r,"Выбрать папку",1.08f,21,PANEL,v->showFolders());
+  control(r,"Настройки",.88f,21,PANEL,v->settings());
+  TextView apps=symbol(r,2,"Приложения",1,v->showApps());
+  LinearLayout.LayoutParams appSize=(LinearLayout.LayoutParams)apps.getLayoutParams();
+  appSize.width=dp(62);appSize.weight=0;apps.setLayoutParams(appSize);
+  title=label(row(main,1.05f),"Укажите общую папку в настройках",1,34,null);
+  title.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
+  r=row(main,1.08f);
+  symbol(r,-3,"Назад на 10 секунд",1,v->skip(-1));
+  time=label(r,"0:00  /  0:00",1.35f,25,null);time.setTextColor(0xffc7d6e5);
+  time.setFontFeatureSettings("tnum");
+  symbol(r,3,"Вперёд на 10 секунд",1,v->skip(1));
+  r=row(main,1.72f);
+  symbol(r,-1,"Предыдущий трек",1,v->engine.step(-1));
+  play=symbol(r,0,"Воспроизвести",1.35f,v->{if(engine.root==null&&engine.songs.isEmpty())settings();else engine.toggle();});
+  symbol(r,1,"Следующий трек",1,v->engine.step(1));
+  r=row(main,1.19f);
+  control(r,"‹  Папка",1,26,PANEL,v->engine.jump(-1));
+  night=control(r,"Ночь",.65f,23,PANEL,v->toggleNight());night.setTextColor(GREEN);
+  control(r,"Папка  ›",1,26,PANEL,v->engine.jump(1));
   nightShade=getSharedPreferences("controls",0).getInt("nightShade",65);
   shade=new View(this);shade.setBackgroundColor(0xff000000);shade.setVisibility(View.GONE);
   shade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -245,11 +308,6 @@ public class Player extends Activity {
   if(action==MotionEvent.ACTION_DOWN){
    consumed=volumeGesture=false;tracking=drawer==null&&engine!=null;
    downX=event.getX();right=Gestures.right(downX,getWindow().getDecorView().getWidth());volumeY=downY=event.getY();
-   if(bar!=null){
-    int[] at=new int[2];bar.getLocationOnScreen(at);
-    float x=event.getRawX()-at[0],y=event.getRawY()-at[1];
-    if(x>=0&&x<bar.getWidth()&&y>=0&&y<bar.getHeight())tracking=false;
-   }
   }
   if(event.getPointerCount()>1){tracking=false;volumeGesture=false;}
   if(consumed){
@@ -362,7 +420,7 @@ public class Player extends Activity {
    else if(i==1)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==2)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==3)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else label(line,"Обновить · v1.10",1,22,v->{d.dismiss();update();});
+   else label(line,"Обновить · v1.11",1,22,v->{d.dismiss();update();});
   }
   ScrollView scroll=new ScrollView(this);scroll.addView(box);d.setView(scroll);d.show();
  }
@@ -454,11 +512,11 @@ public class Player extends Activity {
  }
  void select(Uri u){engine.scan(u,u.toString().equals(engine.prefs.getString("root","")));}
  String fmt(int n){return n/60000+":"+(n/1000%60<10?"0":"")+n/1000%60;}
- void clock(int n){time.setText(fmt(n)+" / "+fmt(bar.getMax()));}
+ void clock(int n){time.setText(fmt(n)+"  /  "+fmt(engine.duration));}
  Runnable tick=new Runnable(){
   public void run(){
-   if(engine!=null&&engine.ready&&!drag){
-    int n=engine.mp.getCurrentPosition();bar.setProgress(n);clock(n);
+   if(engine!=null&&engine.ready){
+    int n=engine.mp.getCurrentPosition();clock(n);
    }
    ui.postDelayed(this,1000);
   }

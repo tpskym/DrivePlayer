@@ -30,6 +30,10 @@ class Test {
   assert Gestures.nightShade(65,1)==60;
   assert Gestures.nightShade(85,-5)==90;
   assert Gestures.nightShade(5,5)==0;
+  assert Gestures.skip(9000,90000,-1)==0;
+  assert Gestures.skip(25000,90000,1)==35000;
+  assert Gestures.skip(25000,90000,-1)==15000;
+  assert Gestures.skip(88000,90000,1)==89999;
   System.out.println("Library and gestures OK");
  }
 }

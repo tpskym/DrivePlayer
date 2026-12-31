@@ -13,6 +13,9 @@ final class Gestures {
  static int nightShade(int shade,int steps){
   return Math.max(0,Math.min(90,shade-steps*5));
  }
+ static int skip(int position,int duration,int direction){
+  return (int)Math.max(0L,Math.min(Math.max(0L,duration-1L),position+direction*10000L));
+ }
  static int steps(float distance){
   return (int)(distance/32f);
  }
