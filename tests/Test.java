@@ -34,6 +34,10 @@ class Test {
   assert Gestures.skip(25000,90000,1)==35000;
   assert Gestures.skip(25000,90000,-1)==15000;
   assert Gestures.skip(88000,90000,1)==89999;
+  assert !Gestures.moved(3,-2,8);
+  assert Gestures.moved(12,0,8)&&Gestures.direction(12,0)==Gestures.NONE;
+  assert Gestures.moved(-7,7,8);
+  assert Gestures.moved(86,1,8)&&Gestures.direction(86,1)==Gestures.NEXT;
   System.out.println("Library and gestures OK");
  }
 }

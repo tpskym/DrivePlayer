@@ -102,11 +102,21 @@ public class Player extends Activity {
   public void setColorFilter(android.graphics.ColorFilter f){ink.setColorFilter(f);}
   public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
  }
+ final ArrayList<View> mainButtons=new ArrayList<>();
+ View pendingTap;
+ View buttonAt(MotionEvent event){
+  android.graphics.Rect bounds=new android.graphics.Rect();
+  for(View button:mainButtons){
+   if(button.isEnabled()&&button.getGlobalVisibleRect(bounds)&&bounds.contains((int)event.getX(),(int)event.getY()))return button;
+  }
+  return null;
+ }
  TextView control(LinearLayout row,String text,float weight,int size,int fill,View.OnClickListener tap){
   TextView v=label(row,text,weight,size,view->{
    view.animate().cancel();view.setAlpha(.76f);view.animate().alpha(1f).setDuration(125).start();
    tap.onClick(view);
   });
+  mainButtons.add(v);
   GradientDrawable shape=new GradientDrawable();shape.setColor(fill);
   shape.setCornerRadius(dp(fill==GREEN?28:18));v.setBackground(shape);
   v.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
@@ -187,7 +197,7 @@ public class Player extends Activity {
  }
  LinearLayout drawer;
  float downX,downY,volumeY;
- boolean tracking,consumed,volumeGesture;
+ boolean tracking,consumed,volumeGesture,tapCancelled;
  TextView night;
  View shade;
  int nightShade;
@@ -306,24 +316,37 @@ public class Player extends Activity {
   if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)saveShade();
   float density=getResources().getDisplayMetrics().density;
   if(action==MotionEvent.ACTION_DOWN){
-   consumed=volumeGesture=false;tracking=drawer==null&&engine!=null;
+   tapCancelled=consumed=volumeGesture=false;tracking=drawer==null&&engine!=null;
+   pendingTap=tracking?buttonAt(event):null;
    downX=event.getX();right=Gestures.right(downX,getWindow().getDecorView().getWidth());volumeY=downY=event.getY();
   }
-  if(event.getPointerCount()>1){tracking=false;volumeGesture=false;}
   if(consumed){
+   if(event.getPointerCount()>1)volumeGesture=false;
    if(volumeGesture&&action==MotionEvent.ACTION_MOVE)changeVolume(event.getY(),density);
    return true;
   }
-  if(tracking&&engine!=null&&(action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP)){
-   int gesture=Gestures.direction((event.getX()-downX)/density,(event.getY()-downY)/density);
-   if(gesture!=Gestures.NONE){
+  if(tracking&&engine!=null){
+   float dx=event.getX()-downX,dy=event.getY()-downY;
+   if(!tapCancelled&&(event.getPointerCount()>1||
+      Gestures.moved(dx,dy,ViewConfiguration.get(this).getScaledTouchSlop()))){
+    tapCancelled=true;
+    pendingTap=null;
+   }
+   if(event.getPointerCount()>1){tracking=false;consumed=true;return true;}
+   if(tapCancelled){
+    if(action!=MotionEvent.ACTION_MOVE&&action!=MotionEvent.ACTION_UP)return true;
+    int gesture=Gestures.direction(dx/density,dy/density);
+    if(gesture==Gestures.NONE)return true;
     consumed=true;tracking=false;
-    MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);
-    super.dispatchTouchEvent(cancel);cancel.recycle();
     if(gesture==Gestures.VOLUME){volumeGesture=true;changeVolume(event.getY(),density);if(action==MotionEvent.ACTION_UP)saveShade();}
     else engine.step(gesture==Gestures.NEXT?1:-1);
     return true;
    }
+   if(action==MotionEvent.ACTION_UP&&pendingTap!=null&&pendingTap==buttonAt(event)){
+    View target=pendingTap;pendingTap=null;target.performClick();
+   }
+   if(action==MotionEvent.ACTION_CANCEL)pendingTap=null;
+   return true;
   }
   return super.dispatchTouchEvent(event);
  }
@@ -420,7 +443,7 @@ public class Player extends Activity {
    else if(i==1)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==2)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==3)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else label(line,"Обновить · v1.11",1,22,v->{d.dismiss();update();});
+   else label(line,"Обновить · v1.12",1,22,v->{d.dismiss();update();});
   }
   ScrollView scroll=new ScrollView(this);scroll.addView(box);d.setView(scroll);d.show();
  }
