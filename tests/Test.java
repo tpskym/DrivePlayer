@@ -43,6 +43,20 @@ class Test {
   assert FolderTree.neighbor(0,1,2)==FolderTree.neighbor(0,-1,2);
   assert FolderTree.caption("/Артист/Альбом 1990","Музыка").equals("Альбом 1990");
   assert FolderTree.caption("","Музыка").equals("Музыка");
+  java.util.List<Integer> starts=java.util.Arrays.asList(0,3,27);
+  assert FolderTree.trackNumber(starts,0,2,28).equals("3 из 3");
+  assert FolderTree.trackNumber(starts,1,3,28).equals("1 из 24");
+  assert FolderTree.trackNumber(starts,1,9,28).equals("7 из 24");
+  assert FolderTree.trackNumber(starts,2,27,28).equals("1 из 1");
+  assert Gestures.transport(-384,0,386,62,64)==Gestures.PREVIOUS;
+  assert Gestures.transport(-383,57,386,62,64)==Gestures.NONE;
+  assert Gestures.transport(-65,58,386,62,64)==Gestures.PREVIOUS;
+  assert Gestures.transport(65,58,386,62,64)==Gestures.NEXT;
+  assert Gestures.transport(384,0,386,62,64)==Gestures.NEXT;
+  assert Gestures.transport(383,-56,386,62,64)==Gestures.NONE;
+  assert Gestures.transport(-63,0,386,62,64)==Gestures.PLAY;
+  assert Gestures.transport(63,0,386,62,64)==Gestures.PLAY;
+  assert Gestures.transport(-100,63,386,62,64)==Gestures.NONE;
   System.out.println("Library and gestures OK");
  }
 }

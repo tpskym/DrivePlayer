@@ -41,15 +41,17 @@ public class Player extends Activity {
  void render(){
   if(engine==null)return;
   destinationName(backFolder,-1);destinationName(forwardFolder,1);
-  title.setText(engine.name);
   if(engine.mp!=null&&!engine.folders.isEmpty()){
-   String caption=FolderTree.caption(engine.songs.get(engine.index).folder,engine.rootName);
-   String prefix="Текущая папка · "+(engine.group+1)+" из "+engine.folders.size();
-   android.text.SpannableString header=new android.text.SpannableString(prefix+"\n"+caption);
-   header.setSpan(new android.text.style.ForegroundColorSpan(0xffadc1d4),0,prefix.length(),0);
-   header.setSpan(new android.text.style.RelativeSizeSpan(.72f),0,prefix.length(),0);
-   folder.setText(header);
-  }else folder.setText(engine.directory);
+   folder.setText(FolderTree.caption(engine.songs.get(engine.index).folder,engine.rootName));
+   String number=FolderTree.trackNumber(engine.folders,engine.group,engine.index,engine.songs.size());
+   String prefix=number.replace(' ','\u00a0')+"  ·  ";
+   android.text.SpannableString track=new android.text.SpannableString(prefix+engine.name);
+   track.setSpan(new android.text.style.ForegroundColorSpan(GREEN),0,prefix.length(),0);
+   track.setSpan(new android.text.style.RelativeSizeSpan(.72f),0,prefix.length(),0);
+   title.setText(track);
+  }else{
+   folder.setText(engine.directory);title.setText(engine.name);
+  }
   play.setContentDescription(engine.want?"Пауза":"Воспроизвести");play.invalidate();
   clock(engine.position);
  }
@@ -143,9 +145,20 @@ public class Player extends Activity {
   public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
  }
  final ArrayList<View> mainButtons=new ArrayList<>();
+ LinearLayout transportRow;
+ TextView previousTrack,nextTrack;
  View pendingTap;
  View buttonAt(MotionEvent event){
   android.graphics.Rect bounds=new android.graphics.Rect();
+  if(transportRow.getGlobalVisibleRect(bounds)&&bounds.contains((int)event.getX(),(int)event.getY())){
+   float x=event.getX()-bounds.exactCenterX(),y=event.getY()-bounds.exactCenterY();
+   int target=Gestures.transport(x,y,bounds.width()/2f-dp(4),bounds.height()/2f-dp(13),
+     Math.min(play.getWidth(),play.getHeight())*.49f*.91f);
+   if(target==Gestures.PLAY)return play;
+   if(target==Gestures.PREVIOUS)return previousTrack;
+   if(target==Gestures.NEXT)return nextTrack;
+   return null;
+  }
   for(View button:mainButtons){
    if(button.isEnabled()&&button.getGlobalVisibleRect(bounds)&&bounds.contains((int)event.getX(),(int)event.getY()))return button;
   }
@@ -241,12 +254,14 @@ public class Player extends Activity {
   time=label(row(main,.46f),"0:00  /  0:00",1,23,null);time.setTextColor(0xffadc1d4);
   time.setFontFeatureSettings("tnum");time.setIncludeFontPadding(false);
   ((LinearLayout.LayoutParams)time.getLayoutParams()).setMargins(0,0,0,0);
-  r=row(main,2.01f);
+  transportRow=r=row(main,2.01f);
+  int inset=Math.min(dp(48),getResources().getDisplayMetrics().widthPixels/16);
+  r.setPadding(inset,0,inset,0);
   GradientDrawable strip=new GradientDrawable();strip.setColor(0xff142335);strip.setCornerRadius(dp(62));
   r.setBackground(new android.graphics.drawable.InsetDrawable(strip,dp(4),dp(13),dp(4),dp(13)));
-  symbol(r,-1,"Предыдущий трек",1,v->engine.step(-1));
+  previousTrack=symbol(r,-1,"Предыдущий трек",1,v->engine.step(-1));
   play=symbol(r,0,"Воспроизвести",1.15f,v->{if(engine.root==null&&engine.songs.isEmpty())settings();else engine.toggle();});
-  symbol(r,1,"Следующий трек",1,v->engine.step(1));
+  nextTrack=symbol(r,1,"Следующий трек",1,v->engine.step(1));
   r.addOnLayoutChangeListener((panel,x,y,end,bottom,ox,oy,oe,ob)->{
    int diameter=Math.min(bottom-y,(end-x)/3);
    LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)play.getLayoutParams();
@@ -549,7 +564,7 @@ public class Player extends Activity {
    else if(i==1)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==2)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==3)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else label(line,"Обновить · v1.15",1,22,v->{d.dismiss();update();});
+   else label(line,"Обновить · v1.16",1,22,v->{d.dismiss();update();});
   }
   ScrollView scroll=new ScrollView(this);scroll.addView(box);d.setView(scroll);d.show();
  }
