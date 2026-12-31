@@ -1,0 +1,149 @@
+package local.drive.player;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.*;
+import android.database.*;
+import android.net.Uri;
+import android.os.*;
+import android.provider.Settings;
+import android.widget.Toast;
+import java.io.*;
+import java.net.*;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import org.json.*;
+
+public class Update extends Service {
+ static final String CHANNEL="updates", REPO="tpskym/DrivePlayer";
+ static final Uri URI=Uri.parse("content://local.drive.player.update/DrivePlayer.apk");
+ static final String MIME="application/vnd.android.package-archive";
+ static final int ID=51;
+ static File file(Context c){return new File(c.getFilesDir(),"update.apk");}
+ static void toast(Context c,String text){Toast.makeText(c,text,Toast.LENGTH_LONG).show();}
+ static void begin(Activity a){
+  NotificationManager n=a.getSystemService(NotificationManager.class);
+  n.createNotificationChannel(new NotificationChannel(CHANNEL,"Обновления",NotificationManager.IMPORTANCE_LOW));
+  if(!n.areNotificationsEnabled()||n.getNotificationChannel(CHANNEL).getImportance()==0){
+   toast(a,"Включите уведомления для показа загрузки");
+   try{a.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,a.getPackageName()));}catch(Exception ignored){}
+   return;
+  }
+  a.startForegroundService(new Intent(a,Update.class));
+  toast(a,"Проверяю обновления…");
+ }
+ NotificationManager manager;
+ boolean running;
+ public IBinder onBind(Intent intent){return null;}
+ Notification.Builder note(String text){
+  return new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download)
+    .setContentTitle("Автоплеер").setContentText(text).setOnlyAlertOnce(true);
+ }
+ public int onStartCommand(Intent intent,int flags,int id){
+  if(running)return START_NOT_STICKY;
+  running=true;manager=getSystemService(NotificationManager.class);
+  manager.cancel(ID+1);
+  startForeground(ID,note("Проверка обновлений").setProgress(0,0,true).build());
+  new Thread(()->{
+   String result;boolean ready=false;
+   try{ready=fetch();result=ready?"Обновление готово. Нажмите для установки":"Установлена последняя версия";}
+   catch(Exception e){result="Не удалось проверить обновление. Проверьте интернет и повторите";}
+   final boolean ok=ready;final String msg=result;
+   new Handler(getMainLooper()).post(()->{
+    stopForeground(STOP_FOREGROUND_REMOVE);
+    Notification.Builder done=note(msg).setSmallIcon(android.R.drawable.stat_sys_download_done).setAutoCancel(true);
+    if(ok){
+     PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,Install.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+     done.setContentIntent(open).addAction(new Notification.Action.Builder(null,"Установить",open).build());
+    }else done.setTimeoutAfter(15000);
+    manager.notify(ID+1,done.build());toast(getApplicationContext(),msg);
+    running=false;stopSelf();
+   });
+  }).start();
+  return START_NOT_STICKY;
+ }
+ static InputStream open(String url)throws Exception{
+  HttpURLConnection h=(HttpURLConnection)new URL(url).openConnection();
+  h.setRequestProperty("User-Agent","DrivePlayer-Android");
+  h.setConnectTimeout(12000);h.setReadTimeout(20000);h.setUseCaches(false);
+  if(h.getResponseCode()!=200||!"https".equals(h.getURL().getProtocol()))throw new IOException();
+  return h.getInputStream();
+ }
+ static PackageInfo current(Context c)throws Exception{
+  return c.getPackageManager().getPackageInfo(c.getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES);
+ }
+ static boolean valid(Context c,File f)throws Exception{
+  PackageInfo old=current(c),next=c.getPackageManager().getPackageArchiveInfo(f.getPath(),PackageManager.GET_SIGNING_CERTIFICATES);
+  return next!=null&&old.packageName.equals(next.packageName)&&next.getLongVersionCode()>old.getLongVersionCode()
+    &&next.signingInfo!=null&&Arrays.equals(old.signingInfo.getApkContentsSigners(),next.signingInfo.getApkContentsSigners());
+ }
+ boolean fetch()throws Exception{
+  ByteArrayOutputStream data=new ByteArrayOutputStream();
+  byte[] buffer=new byte[8192];int n;
+  try(InputStream in=open("https://api.github.com/repos/"+REPO+"/releases/latest")){
+   while((n=in.read(buffer))!=-1){if(data.size()+n>1000000)throw new IOException();data.write(buffer,0,n);}
+  }
+  JSONArray assets=new JSONObject(data.toString("UTF-8")).getJSONArray("assets");
+  for(int i=0;i<assets.length();i++){
+   JSONObject a=assets.getJSONObject(i);
+   String name=a.getString("name");
+   if(!name.matches("DrivePlayer-[0-9]+[.]apk"))continue;
+   long version=Long.parseLong(name.substring(12,name.length()-4));
+   if(version<=current(this).getLongVersionCode())return false;
+   int size=a.getInt("size");
+   String url=a.getString("browser_download_url");
+   if(size<=0||size>16000000||!url.startsWith("https://github.com/"+REPO+"/releases/download/"))throw new IOException();
+   File temp=new File(getFilesDir(),"pending.apk");
+   MessageDigest sha=MessageDigest.getInstance("SHA-256");
+   try{
+    int total=0;
+    progress(0);
+    try(InputStream in=open(url);FileOutputStream out=new FileOutputStream(temp)){
+     while((n=in.read(buffer))!=-1){
+      total+=n;if(total>size)throw new IOException();
+      out.write(buffer,0,n);sha.update(buffer,0,n);progress(total*100/size);
+     }
+    }
+    StringBuilder digest=new StringBuilder("sha256:");
+    for(byte b:sha.digest())digest.append(String.format("%02x",b&255));
+    if(total!=size||!digest.toString().equals(a.getString("digest"))||!valid(this,temp)||!temp.renameTo(file(this)))throw new IOException();
+    return true;
+   }finally{temp.delete();}
+  }
+  throw new IOException();
+ }
+ void progress(int percent){
+  manager.notify(ID,note("Загрузка обновления · "+percent+"%").setOngoing(true).setProgress(100,percent,false).build());
+ }
+ public static class Install extends Activity {
+  boolean asked;
+  protected void onResume(){
+   super.onResume();
+   try{
+    if(!getPackageManager().canRequestPackageInstalls()){
+     if(!asked){asked=true;startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));return;}
+     toast(this,"Установка не разрешена");
+    }else if(valid(this,file(this))){
+     startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(URI,MIME).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+    }else toast(this,"Проверьте обновления заново");
+   }catch(Exception e){toast(this,"Не удалось открыть установщик");}
+   finish();
+  }
+ }
+ public static class Apk extends ContentProvider {
+  public boolean onCreate(){return true;}
+  public String getType(Uri u){return URI.equals(u)?MIME:null;}
+  public ParcelFileDescriptor openFile(Uri u,String mode)throws FileNotFoundException{
+   if(!URI.equals(u)||!"r".equals(mode))throw new FileNotFoundException();
+   return ParcelFileDescriptor.open(file(getContext()),ParcelFileDescriptor.MODE_READ_ONLY);
+  }
+  public Cursor query(Uri u,String[] p,String w,String[] args,String order){
+   if(!URI.equals(u))return null;
+   MatrixCursor c=new MatrixCursor(new String[]{"_display_name","_size"});
+   c.addRow(new Object[]{"DrivePlayer.apk",file(getContext()).length()});return c;
+  }
+  public Uri insert(Uri u,ContentValues v){throw new UnsupportedOperationException();}
+  public int delete(Uri u,String w,String[] a){throw new UnsupportedOperationException();}
+  public int update(Uri u,ContentValues v,String w,String[] a){throw new UnsupportedOperationException();}
+ }
+}
