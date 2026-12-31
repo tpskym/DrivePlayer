@@ -47,11 +47,11 @@ public class Update extends Service {
   new Thread(()->{
    String result;boolean ready=false;
    try{ready=fetch();result=ready?"Обновление готово. Нажмите для установки":"Установлена последняя версия";}
-   catch(Exception e){result="Не удалось проверить обновление. Проверьте интернет и повторите";}
+   catch(Exception e){result=stage+" · "+reason(e);}
    final boolean ok=ready;final String msg=result;
    new Handler(getMainLooper()).post(()->{
     stopForeground(STOP_FOREGROUND_REMOVE);
-    Notification.Builder done=note(msg).setSmallIcon(android.R.drawable.stat_sys_download_done).setAutoCancel(true);
+    Notification.Builder done=note(msg).setStyle(new Notification.BigTextStyle().bigText(msg)).setSmallIcon(android.R.drawable.stat_sys_download_done).setAutoCancel(true);
     if(ok){
      PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,Install.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
      done.setContentIntent(open).addAction(new Notification.Action.Builder(null,"Установить",open).build());
@@ -62,11 +62,24 @@ public class Update extends Service {
   }).start();
   return START_NOT_STICKY;
  }
+ String stage="Проверка";
+ static String reason(Exception e){
+  if(e instanceof javax.net.ssl.SSLException)return "Ошибка TLS. Проверьте дату и время";
+  if(e instanceof UnknownHostException)return "Нет связи с GitHub (DNS)";
+  if(e instanceof SocketTimeoutException)return "Истекло время ожидания GitHub";
+  if(e instanceof ConnectException)return "Нет подключения к GitHub";
+  if(e instanceof JSONException)return "Неверный ответ GitHub";
+  if(e instanceof Failure)return e.getMessage();
+  return e.getClass().getSimpleName();
+ }
+ static class Failure extends IOException{Failure(String msg){super(msg);}}
  static InputStream open(String url)throws Exception{
   HttpURLConnection h=(HttpURLConnection)new URL(url).openConnection();
   h.setRequestProperty("User-Agent","DrivePlayer-Android");
   h.setConnectTimeout(12000);h.setReadTimeout(20000);h.setUseCaches(false);
-  if(h.getResponseCode()!=200||!"https".equals(h.getURL().getProtocol()))throw new IOException();
+  int code=h.getResponseCode();
+  if(code!=200)throw new Failure("GitHub HTTP "+code);
+  if(!"https".equals(h.getURL().getProtocol()))throw new Failure("Требуется HTTPS");
   return h.getInputStream();
  }
  static PackageInfo current(Context c)throws Exception{
@@ -77,13 +90,22 @@ public class Update extends Service {
   return next!=null&&old.packageName.equals(next.packageName)&&next.getLongVersionCode()>old.getLongVersionCode()
     &&next.signingInfo!=null&&Arrays.equals(old.signingInfo.getApkContentsSigners(),next.signingInfo.getApkContentsSigners());
  }
- boolean fetch()throws Exception{
+ JSONArray assets(String url)throws Exception{
   ByteArrayOutputStream data=new ByteArrayOutputStream();
   byte[] buffer=new byte[8192];int n;
-  try(InputStream in=open("https://api.github.com/repos/"+REPO+"/releases/latest")){
+  try(InputStream in=open(url)){
    while((n=in.read(buffer))!=-1){if(data.size()+n>1000000)throw new IOException();data.write(buffer,0,n);}
   }
-  JSONArray assets=new JSONObject(data.toString("UTF-8")).getJSONArray("assets");
+  return new JSONObject(data.toString("UTF-8")).getJSONArray("assets");
+ }
+ boolean fetch()throws Exception{
+  JSONArray assets;
+  try{assets=assets("https://api.github.com/repos/"+REPO+"/releases/latest");}
+  catch(Exception primary){
+   stage="API — "+reason(primary)+" · Резерв";
+   assets=assets("https://github.com/"+REPO+"/releases/latest/download/update.json");
+  }
+  stage="Данные выпуска";
   for(int i=0;i<assets.length();i++){
    JSONObject a=assets.getJSONObject(i);
    String name=a.getString("name");
@@ -96,8 +118,8 @@ public class Update extends Service {
    File temp=new File(getFilesDir(),"pending.apk");
    MessageDigest sha=MessageDigest.getInstance("SHA-256");
    try{
-    int total=0;
-    progress(0);
+    int total=0,n;byte[] buffer=new byte[8192];
+    stage="Загрузка APK";progress(0);
     try(InputStream in=open(url);FileOutputStream out=new FileOutputStream(temp)){
      while((n=in.read(buffer))!=-1){
       total+=n;if(total>size)throw new IOException();
@@ -106,7 +128,10 @@ public class Update extends Service {
     }
     StringBuilder digest=new StringBuilder("sha256:");
     for(byte b:sha.digest())digest.append(String.format("%02x",b&255));
-    if(total!=size||!digest.toString().equals(a.getString("digest"))||!valid(this,temp)||!temp.renameTo(file(this)))throw new IOException();
+    stage="Проверка APK";
+    if(total!=size||!digest.toString().equals(a.getString("digest")))throw new Failure("Не совпадает SHA-256 или размер");
+    if(!valid(this,temp))throw new Failure("Проверьте подпись и версию приложения");
+    if(!temp.renameTo(file(this)))throw new Failure("Не удалось сохранить APK");
     return true;
    }finally{temp.delete();}
   }
