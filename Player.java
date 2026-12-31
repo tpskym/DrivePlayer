@@ -67,8 +67,9 @@ public class Player extends Activity {
   r=row(main,.83f);
   bar=new SeekBar(this);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
   bar.setThumbTintList(android.content.res.ColorStateList.valueOf(GREEN));
-  r.addView(bar,new LinearLayout.LayoutParams(0,-1,2.4f));
-  time=label(r,"0:00 / 0:00",1,22,null);
+  r.addView(bar,new LinearLayout.LayoutParams(0,-1,1.9f));
+  time=label(r,"0:00 / 0:00",.95f,21,null);
+  label(r,"Приложения",1.08f,22,v->showApps()).setTextColor(GREEN);
   bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
    public void onStartTrackingTouch(SeekBar s){drag=true;}
    public void onStopTrackingTouch(SeekBar s){drag=false;if(engine!=null)engine.seek(s.getProgress());}
@@ -83,7 +84,7 @@ public class Player extends Activity {
   bindService(new Intent(this,Playback.class),connection,BIND_AUTO_CREATE);
  }
  protected void onNewIntent(Intent intent){
-  super.onNewIntent(intent);setIntent(intent);receiveAudio();
+  super.onNewIntent(intent);closeApps();setIntent(intent);receiveAudio();
  }
  void receiveAudio(){
   Intent intent=getIntent();
@@ -92,6 +93,139 @@ public class Player extends Activity {
   setIntent(new Intent(this,Player.class));
   if(uri!=null&&"content".equals(uri.getScheme())&&intent.getType()!=null&&intent.getType().startsWith("audio/"))
    engine.external(uri);
+ }
+ boolean homeSelected(){
+  Intent home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+  android.content.pm.ResolveInfo info=getPackageManager().resolveActivity(home,android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+  return info!=null&&info.activityInfo!=null&&getPackageName().equals(info.activityInfo.packageName);
+ }
+ void chooseHome(){
+  if(Build.VERSION.SDK_INT>=29){
+   try{
+    android.app.role.RoleManager roles=getSystemService(android.app.role.RoleManager.class);
+    String role=android.app.role.RoleManager.ROLE_HOME;
+    if(roles!=null&&roles.isRoleAvailable(role)&&!roles.isRoleHeld(role)){
+     startActivityForResult(roles.createRequestRoleIntent(role),21);return;
+    }
+   }catch(RuntimeException ignored){}
+  }
+  for(String action:new String[]{android.provider.Settings.ACTION_HOME_SETTINGS,
+      android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS,android.provider.Settings.ACTION_SETTINGS}){
+   try{startActivity(new Intent(action));return;}catch(RuntimeException ignored){}
+  }
+  Toast.makeText(this,"Прошивка не открывает выбор главного экрана",1).show();
+ }
+ LinearLayout drawer;
+ float downX,downY,volumeY;
+ boolean tracking,consumed,volumeGesture;
+ void changeVolume(float y,float density){
+  int steps=Gestures.steps((volumeY-y)/density);
+  if(steps==0)return;
+  volumeY-=steps*32*density;
+  AudioManager audio=getSystemService(AudioManager.class);
+  try{
+   if(audio.isVolumeFixed()){Toast.makeText(this,"Громкость регулируется магнитолой",0).show();volumeGesture=false;return;}
+   int stream=AudioManager.STREAM_MUSIC;
+   int target=Math.max(audio.getStreamMinVolume(stream),Math.min(audio.getStreamMaxVolume(stream),audio.getStreamVolume(stream)+steps));
+   audio.setStreamVolume(stream,target,AudioManager.FLAG_SHOW_UI);
+  }catch(RuntimeException e){Toast.makeText(this,"Регулировка громкости недоступна",0).show();volumeGesture=false;}
+ }
+ public boolean dispatchTouchEvent(MotionEvent event){
+  int action=event.getActionMasked();
+  float density=getResources().getDisplayMetrics().density;
+  if(action==MotionEvent.ACTION_DOWN){
+   consumed=volumeGesture=false;tracking=drawer==null&&engine!=null;
+   downX=event.getX();volumeY=downY=event.getY();
+   if(bar!=null){
+    int[] at=new int[2];bar.getLocationOnScreen(at);
+    float x=event.getRawX()-at[0],y=event.getRawY()-at[1];
+    if(x>=0&&x<bar.getWidth()&&y>=0&&y<bar.getHeight())tracking=false;
+   }
+  }
+  if(event.getPointerCount()>1){tracking=false;volumeGesture=false;}
+  if(consumed){
+   if(volumeGesture&&action==MotionEvent.ACTION_MOVE)changeVolume(event.getY(),density);
+   return true;
+  }
+  if(tracking&&engine!=null&&(action==MotionEvent.ACTION_MOVE||action==MotionEvent.ACTION_UP)){
+   int gesture=Gestures.direction((event.getX()-downX)/density,(event.getY()-downY)/density);
+   if(gesture!=Gestures.NONE){
+    consumed=true;tracking=false;
+    MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);
+    super.dispatchTouchEvent(cancel);cancel.recycle();
+    if(gesture==Gestures.VOLUME){volumeGesture=true;changeVolume(event.getY(),density);}
+    else engine.step(gesture==Gestures.NEXT?1:-1);
+    return true;
+   }
+  }
+  return super.dispatchTouchEvent(event);
+ }
+ void closeApps(){
+  if(drawer==null)return;
+  ((ViewGroup)drawer.getParent()).removeView(drawer);drawer=null;
+ }
+ public void onBackPressed(){
+  if(drawer!=null){closeApps();return;}
+  if(!homeSelected())super.onBackPressed();
+ }
+ void showApps(){
+  if(drawer!=null)return;
+  LinearLayout page=drawer=new LinearLayout(this);
+  page.setOrientation(1);page.setBackgroundColor(BG);page.setClickable(true);
+  LinearLayout top=new LinearLayout(this);
+  page.addView(top,new LinearLayout.LayoutParams(-1,dp(64)));
+  label(top,"‹  Плеер",1,22,v->closeApps());
+  TextView heading=label(top,"Приложения",1.3f,24,null);heading.setTextColor(GREEN);
+  label(top,"Лаунчер",1,22,v->chooseHome());
+  GridView grid=new GridView(this);
+  grid.setNumColumns(GridView.AUTO_FIT);grid.setColumnWidth(dp(145));grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
+  grid.setPadding(dp(6),0,dp(6),dp(6));grid.setVerticalSpacing(dp(5));grid.setHorizontalSpacing(dp(5));
+  page.addView(grid,new LinearLayout.LayoutParams(-1,0,1));
+  addContentView(page,new ViewGroup.LayoutParams(-1,-1));
+  page.setTranslationX(getWindow().getDecorView().getWidth());page.animate().translationX(0).setDuration(160).start();
+  android.content.pm.PackageManager pm=getPackageManager();
+  new Thread(()->{
+   ArrayList<android.content.pm.ResolveInfo> apps=new ArrayList<>();
+   HashSet<ComponentName> seen=new HashSet<>();
+   try{
+    Intent launch=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+    for(android.content.pm.ResolveInfo item:pm.queryIntentActivities(launch,0)){
+     android.content.pm.ActivityInfo a=item.activityInfo;
+     if(a!=null&&a.exported&&!a.packageName.equals(getPackageName())&&seen.add(new ComponentName(a.packageName,a.name)))apps.add(item);
+    }
+    apps.sort(new android.content.pm.ResolveInfo.DisplayNameComparator(pm));
+   }catch(RuntimeException ignored){}
+   runOnUiThread(()->{
+    if(drawer!=page||isDestroyed())return;
+    heading.setText(apps.isEmpty()?"Нет приложений":"Приложения · "+apps.size());
+    grid.setAdapter(new BaseAdapter(){
+     public int getCount(){return apps.size();}
+     public Object getItem(int i){return apps.get(i);}
+     public long getItemId(int i){return i;}
+     public View getView(int i,View recycled,ViewGroup parent){
+      TextView tile=recycled==null?new TextView(Player.this):(TextView)recycled;
+      tile.setLayoutParams(new AbsListView.LayoutParams(-1,dp(123)));
+      tile.setGravity(Gravity.CENTER);tile.setTextColor(0xfff3f8ff);tile.setTextSize(17);
+      tile.setMaxLines(2);tile.setEllipsize(android.text.TextUtils.TruncateAt.END);
+      tile.setPadding(dp(4),dp(8),dp(4),dp(4));tile.setCompoundDrawablePadding(dp(5));
+      android.content.pm.ResolveInfo item=apps.get(i);
+      tile.setText(item.loadLabel(pm));
+      android.graphics.drawable.Drawable icon=item.loadIcon(pm);
+      if(icon!=null)icon.setBounds(0,0,dp(54),dp(54));
+      tile.setCompoundDrawables(null,icon,null,null);
+      return tile;
+     }
+    });
+    grid.setOnItemClickListener((parent,view,i,id)->{
+     android.content.pm.ActivityInfo a=apps.get(i).activityInfo;
+     try{
+      startActivity(Intent.makeMainActivity(new ComponentName(a.packageName,a.name))
+       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+      closeApps();
+     }catch(RuntimeException e){Toast.makeText(this,"Не удалось открыть приложение",1).show();}
+    });
+   });
+  }).start();
  }
  void defaults(){
   new AlertDialog.Builder(this).setTitle("Плеер по умолчанию")
@@ -112,11 +246,12 @@ public class Player extends Activity {
   info.setPadding(dp(16),dp(10),dp(16),dp(10));
   info.setText("Общая папка — "+(engine.root==null?"не выбрана":DocumentsContract.getTreeDocumentId(engine.root)));
   box.addView(info);
-  for(int i=0;i<3;i++){
+  for(int i=0;i<4;i++){
    LinearLayout line=new LinearLayout(this);box.addView(line,new LinearLayout.LayoutParams(-1,dp(66)));
    if(i==0)label(line,"Выбрать общую папку",1,22,v->{d.dismiss();pick();});
-   else if(i==1)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
-   else label(line,"Обновить · v1.7",1,22,v->{d.dismiss();update();});
+   else if(i==1)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
+   else if(i==2)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
+   else label(line,"Обновить · v1.8",1,22,v->{d.dismiss();update();});
   }
   ScrollView scroll=new ScrollView(this);scroll.addView(box);d.setView(scroll);d.show();
  }

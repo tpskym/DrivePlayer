@@ -17,6 +17,13 @@ class Test {
   for(int n=1;n<=12;n++)i=Library.next(i,n,13);
   assert i==12 && Library.next(i,13,13)==-1 && Library.next(12,1,13)==0;
   assert Library.next(0,1,1)==-1;
-  System.out.println("Library OK");
+  assert Gestures.direction(88,10)==Gestures.NEXT;
+  assert Gestures.direction(-88,10)==Gestures.PREVIOUS;
+  assert Gestures.direction(8,-55)==Gestures.VOLUME;
+  assert Gestures.direction(5,60)==Gestures.VOLUME;
+  assert Gestures.direction(14,8)==Gestures.NONE;
+  assert Gestures.direction(75,75)==Gestures.NONE;
+  assert Gestures.steps(38)==1&&Gestures.steps(-68)==-2;
+  System.out.println("Library and gestures OK");
  }
 }

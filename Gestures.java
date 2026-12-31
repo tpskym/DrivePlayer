@@ -1,0 +1,14 @@
+package local.drive.player;
+
+final class Gestures {
+ static final int NONE=0,NEXT=1,PREVIOUS=2,VOLUME=3;
+ static int direction(float x,float y){
+  float w=Math.abs(x),h=Math.abs(y);
+  if(w>=64&&w>1.5f*h)return x>0?NEXT:PREVIOUS;
+  if(h>=36&&h>1.5f*w)return VOLUME;
+  return NONE;
+ }
+ static int steps(float distance){
+  return (int)(distance/32f);
+ }
+}
