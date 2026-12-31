@@ -25,7 +25,7 @@ public class Player extends Activity {
   public void onServiceConnected(ComponentName n,IBinder b){
    engine=((Playback.Link)b).get();engine.redraw=Player.this::render;
    if(pending!=null){select(pending);pending=null;}
-   continuePlayback();render();
+   receiveAudio();continuePlayback();render();
   }
   public void onServiceDisconnected(ComponentName n){engine=null;}
  };
@@ -76,11 +76,33 @@ public class Player extends Activity {
   });
   r=row(main,1.65f);
   label(r,"│◀",1,42,v->engine.step(-1)).setContentDescription("Предыдущий трек");
-  play=label(r,"▶",1.35f,52,v->{if(engine.root==null)settings();else engine.toggle();});play.setBackgroundTintList(android.content.res.ColorStateList.valueOf(GREEN));play.setTextColor(BG);
+  play=label(r,"▶",1.35f,52,v->{if(engine.root==null&&engine.songs.isEmpty())settings();else engine.toggle();});play.setBackgroundTintList(android.content.res.ColorStateList.valueOf(GREEN));play.setTextColor(BG);
   label(r,"▶│",1,42,v->engine.step(1)).setContentDescription("Следующий трек");
   r=row(main,1.15f);
   label(r,"‹  Папка",1,29,v->engine.jump(-1));label(r,"Папка  ›",1,29,v->engine.jump(1));
   bindService(new Intent(this,Playback.class),connection,BIND_AUTO_CREATE);
+ }
+ protected void onNewIntent(Intent intent){
+  super.onNewIntent(intent);setIntent(intent);receiveAudio();
+ }
+ void receiveAudio(){
+  Intent intent=getIntent();
+  if(engine==null||!Intent.ACTION_VIEW.equals(intent.getAction()))return;
+  Uri uri=intent.getData();
+  setIntent(new Intent(this,Player.class));
+  if(uri!=null&&"content".equals(uri.getScheme())&&intent.getType()!=null&&intent.getType().startsWith("audio/"))
+   engine.external(uri);
+ }
+ void defaults(){
+  new AlertDialog.Builder(this).setTitle("Плеер по умолчанию")
+   .setMessage("В настройках Android выберите «Музыка» → «Автоплеер». Если пункта «Музыка» нет, откройте MP3 в файловом менеджере и выберите «Автоплеер» → «Всегда». Если сразу запускается другой плеер, сначала сбросьте его настройки по умолчанию.")
+   .setPositiveButton("Открыть настройки",(d,i)->{
+    for(String action:new String[]{android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS,
+      android.provider.Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS,android.provider.Settings.ACTION_SETTINGS}){
+     try{startActivity(new Intent(action));return;}catch(Exception ignored){}
+    }
+    Toast.makeText(this,"Прошивка не открывает настройки",1).show();
+   }).setNegativeButton("Закрыть",null).show();
  }
  void settings(){
   LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setBackgroundColor(BG);
@@ -90,14 +112,16 @@ public class Player extends Activity {
   info.setPadding(dp(16),dp(10),dp(16),dp(10));
   info.setText("Общая папка — "+(engine.root==null?"не выбрана":DocumentsContract.getTreeDocumentId(engine.root)));
   box.addView(info);
-  for(int i=0;i<2;i++){
+  for(int i=0;i<3;i++){
    LinearLayout line=new LinearLayout(this);box.addView(line,new LinearLayout.LayoutParams(-1,dp(66)));
    if(i==0)label(line,"Выбрать общую папку",1,22,v->{d.dismiss();pick();});
-   else label(line,"Обновить · v1.6",1,22,v->{d.dismiss();update();});
+   else if(i==1)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
+   else label(line,"Обновить · v1.7",1,22,v->{d.dismiss();update();});
   }
   ScrollView scroll=new ScrollView(this);scroll.addView(box);d.setView(scroll);d.show();
  }
  void showFolders(){
+  if(engine.single&&engine.root!=null){engine.scan(engine.root,true);return;}
   if(engine.folders.isEmpty()){settings();return;}
   FolderTree root=new FolderTree("Общая папка",null),current=root;
   for(int i=0;i<engine.folders.size();i++){

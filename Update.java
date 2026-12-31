@@ -127,7 +127,7 @@ public class Update extends Service {
   try{assets=assets("https://api.github.com/repos/"+REPO+"/releases/latest");}
   catch(Exception primary){
    stage="API — "+reason(primary)+" · Резерв";
-   assets=assets("https://github.com/"+REPO+"/releases/latest/download/update.json");
+   assets=assets("https://github.com/"+REPO+"/releases/latest/download/update.json?v="+System.currentTimeMillis());
   }
   stage="Данные выпуска";
   for(int i=0;i<assets.length();i++){

@@ -128,10 +128,23 @@ public class Playback extends Service {
   String saved=prefs.getString("root",null);
   if(saved!=null)scan(Uri.parse(saved),true);
  }
+ boolean single;
+ void external(Uri uri){
+  if("local.drive.player.update".equals(uri.getAuthority()))return;
+  for(int i=0;i<songs.size();i++){
+   if(uri.equals(songs.get(i).uri)){load(i,0);return;}
+  }
+  checkpoint();generation++;release();songs.clear();folders.clear();single=true;
+  String display=uri.getLastPathSegment();
+  try(Cursor c=getContentResolver().query(uri,new String[]{"_display_name"},null,null,null)){
+   if(c!=null&&c.moveToFirst()&&!c.isNull(0))display=c.getString(0);
+  }catch(Exception ignored){}
+  songs.add(new Song("/Открытый файл",display==null?"Аудио":display,uri));folders.add(0);load(0,0);
+ }
  void scan(Uri u,boolean restore){scan(u,restore,restore?4:0);}
  void scan(Uri u,boolean restore,int retries){
   int token=++generation;
-  checkpoint();release();songs.clear();folders.clear();root=u;failed=0;interrupted=false;
+  checkpoint();single=false;release();songs.clear();folders.clear();root=u;failed=0;interrupted=false;
   name="Поиск музыки…";directory="Автоплеер";position=duration=0;refresh();
   if(session.isActive())hide();
   worker.execute(()->{
@@ -242,12 +255,12 @@ public class Playback extends Service {
  void toggle(){
   interrupted=false;
   if(songs.isEmpty()){if(root!=null)scan(root,true);}
-  else if(mp==null)scan(root,true);
+  else if(mp==null){if(single)load(0,0);else scan(root,true);}
   else if(want){pause();audio.abandonAudioFocusRequest(focus);}else start();
  }
  void save(){
   scheduleSave();
-  if(ready)prefs.edit().putString("root",root.toString()).putString("song",songs.get(index).uri.toString()).putInt("ms",position).apply();
+  if(ready&&!single&&root!=null)prefs.edit().putString("root",root.toString()).putString("song",songs.get(index).uri.toString()).putInt("ms",position).apply();
  }
  void checkpoint(){if(ready){position=mp.getCurrentPosition();save();}}
  public void onDestroy(){
