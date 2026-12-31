@@ -56,6 +56,7 @@ public class Player extends Activity {
  }
  protected void onCreate(Bundle b){
   super.onCreate(b);
+  method=getSharedPreferences("controls",0).getInt("method",1);
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
   LinearLayout main=new LinearLayout(this);main.setOrientation(1);main.setBackgroundColor(BG);
   main.setPadding(dp(6),0,dp(6),dp(4));setContentView(main);
@@ -80,7 +81,9 @@ public class Player extends Activity {
   play=label(r,"▶",1.35f,52,v->{if(engine.root==null&&engine.songs.isEmpty())settings();else engine.toggle();});play.setBackgroundTintList(android.content.res.ColorStateList.valueOf(GREEN));play.setTextColor(BG);
   label(r,"▶│",1,42,v->engine.step(1)).setContentDescription("Следующий трек");
   r=row(main,1.15f);
-  label(r,"‹  Папка",1,29,v->engine.jump(-1));label(r,"Папка  ›",1,29,v->engine.jump(1));
+  label(r,"‹  Папка",1,29,v->engine.jump(-1));
+  night=label(r,"Ночь",.65f,24,v->toggleNight());night.setTextColor(GREEN);
+  label(r,"Папка  ›",1,29,v->engine.jump(1));
   bindService(new Intent(this,Playback.class),connection,BIND_AUTO_CREATE);
  }
  protected void onNewIntent(Intent intent){
@@ -118,24 +121,104 @@ public class Player extends Activity {
  LinearLayout drawer;
  float downX,downY,volumeY;
  boolean tracking,consumed,volumeGesture;
+ TextView night;
+ boolean right,dim;
+ float previous=-1f;
+ int method;
+ Toast notice;
+ void feedback(String msg){
+  if(notice!=null)notice.cancel();
+  notice=Toast.makeText(this,msg,Toast.LENGTH_SHORT);notice.show();
+ }
+ void brightness(float level){
+  WindowManager.LayoutParams p=getWindow().getAttributes();
+  p.screenBrightness=level;getWindow().setAttributes(p);
+ }
+ void toggleNight(){
+  if(!dim){previous=getWindow().getAttributes().screenBrightness;brightness(.01f);}
+  else brightness(previous);
+  dim=!dim;night.setText(dim?"День":"Ночь");
+ }
  void changeVolume(float y,float density){
   int steps=Gestures.steps((volumeY-y)/density);
   if(steps==0)return;
   volumeY-=steps*32*density;
-  AudioManager audio=getSystemService(AudioManager.class);
+  if(right){
+   float current=getWindow().getAttributes().screenBrightness;
+   if(current<0)current=android.provider.Settings.System.getInt(getContentResolver(),"screen_brightness",128)/255f;
+   float level=Gestures.brightness(current,steps);
+   brightness(level);dim=false;night.setText("Ночь");
+   feedback("Яркость "+Math.round(level*100)+" %");
+  }else adjust(method,steps);
+ }
+ void adjust(int mode,int steps){
+  AudioManager a=getSystemService(AudioManager.class);
+  int music=AudioManager.STREAM_MUSIC;
   try{
-   if(audio.isVolumeFixed()){Toast.makeText(this,"Громкость регулируется магнитолой",0).show();volumeGesture=false;return;}
-   int stream=AudioManager.STREAM_MUSIC;
-   int target=Math.max(audio.getStreamMinVolume(stream),Math.min(audio.getStreamMaxVolume(stream),audio.getStreamVolume(stream)+steps));
-   audio.setStreamVolume(stream,target,AudioManager.FLAG_SHOW_UI);
-  }catch(RuntimeException e){Toast.makeText(this,"Регулировка громкости недоступна",0).show();volumeGesture=false;}
+   int before=a.getStreamVolume(music);
+   if(mode==0){
+    int value=Math.max(a.getStreamMinVolume(music),Math.min(a.getStreamMaxVolume(music),before+steps));
+    a.setStreamVolume(music,value,AudioManager.FLAG_SHOW_UI);
+   }else{
+    int direction=steps>0?AudioManager.ADJUST_RAISE:AudioManager.ADJUST_LOWER;
+    for(int i=0;i<Math.min(3,Math.abs(steps));i++){
+     if(mode==1)a.adjustStreamVolume(music,direction,AudioManager.FLAG_SHOW_UI);
+     else a.adjustVolume(direction,AudioManager.FLAG_SHOW_UI);
+    }
+   }
+   if(a.isVolumeFixed())feedback("Android сообщает о фиксированной громкости");
+  }catch(RuntimeException e){feedback("Громкость недоступна · "+e.getClass().getSimpleName());}
+ }
+ void diagnostics(){
+  AudioManager a=getSystemService(AudioManager.class);
+  Dialog d=new Dialog(this,android.R.style.Theme_Material_NoActionBar);
+  LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setBackgroundColor(BG);
+  LinearLayout head=new LinearLayout(this);box.addView(head,-1,dp(60));
+  TextView info=label(head,"",3,22,null);info.setTextColor(GREEN);
+  label(head,"Закрыть",1,21,v->d.dismiss());
+  ScrollView scroll=new ScrollView(this);box.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+  LinearLayout body=new LinearLayout(this);body.setOrientation(1);scroll.addView(body);
+  TextView hint=new TextView(this);hint.setTextSize(17);hint.setPadding(dp(12),dp(4),dp(12),dp(6));
+  hint.setText(Build.MODEL+" · "+Build.HARDWARE+" · Android "+Build.VERSION.RELEASE+
+   "\nНажмите штатные кнопки громкости и следите за цифрами. Проверьте способы, начиная с «−». Сохраните тот, который меняет звук.");
+  body.addView(hint);
+  String[] names={"1. Системная громкость","2. Пошаговая регулировка","3. Активный аудиопоток"};
+  TextView[] buttons=new TextView[3];int[] chosen={method};
+  Runnable highlight=()->{for(int j=0;j<3;j++){
+   buttons[j].setText((chosen[0]==j?"✓  ":"")+names[j]);
+   buttons[j].setTextColor(chosen[0]==j?GREEN:0xffffffff);
+  }};
+  for(int j=0;j<3;j++){
+   final int k=j;
+   LinearLayout line=new LinearLayout(this);body.addView(line,-1,dp(70));
+   buttons[j]=label(line,names[j],3,21,v->{chosen[0]=k;highlight.run();});
+   label(line,"−",1,36,v->{chosen[0]=k;highlight.run();adjust(k,-1);});
+   label(line,"+",1,36,v->{chosen[0]=k;highlight.run();adjust(k,1);});
+  }
+  highlight.run();
+  LinearLayout bottom=new LinearLayout(this);box.addView(bottom,-1,dp(60));
+  label(bottom,"Сохранить способ",1,22,v->{
+   method=chosen[0];getSharedPreferences("controls",0).edit().putInt("method",method).apply();
+   feedback(names[method]);d.dismiss();
+  }).setTextColor(GREEN);
+  Runnable watch=new Runnable(){
+   public void run(){
+    if(!d.isShowing())return;
+    int stream=AudioManager.STREAM_MUSIC;
+    try{info.setText("Android   "+a.getStreamVolume(stream)+" / "+a.getStreamMaxVolume(stream)+
+      "    Фиксированная: "+(a.isVolumeFixed()?"да":"нет"));}
+    catch(RuntimeException e){info.setText("Нет данных Android");}
+    ui.postDelayed(this,300);
+   }
+  };
+  d.setOnDismissListener(x->ui.removeCallbacks(watch));d.setContentView(box);d.show();watch.run();
  }
  public boolean dispatchTouchEvent(MotionEvent event){
   int action=event.getActionMasked();
   float density=getResources().getDisplayMetrics().density;
   if(action==MotionEvent.ACTION_DOWN){
    consumed=volumeGesture=false;tracking=drawer==null&&engine!=null;
-   downX=event.getX();volumeY=downY=event.getY();
+   downX=event.getX();right=Gestures.right(downX,getWindow().getDecorView().getWidth());volumeY=downY=event.getY();
    if(bar!=null){
     int[] at=new int[2];bar.getLocationOnScreen(at);
     float x=event.getRawX()-at[0],y=event.getRawY()-at[1];
@@ -246,12 +329,13 @@ public class Player extends Activity {
   info.setPadding(dp(16),dp(10),dp(16),dp(10));
   info.setText("Общая папка — "+(engine.root==null?"не выбрана":DocumentsContract.getTreeDocumentId(engine.root)));
   box.addView(info);
-  for(int i=0;i<4;i++){
+  for(int i=0;i<5;i++){
    LinearLayout line=new LinearLayout(this);box.addView(line,new LinearLayout.LayoutParams(-1,dp(66)));
    if(i==0)label(line,"Выбрать общую папку",1,22,v->{d.dismiss();pick();});
    else if(i==1)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==2)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
-   else label(line,"Обновить · v1.8",1,22,v->{d.dismiss();update();});
+   else if(i==3)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
+   else label(line,"Обновить · v1.9",1,22,v->{d.dismiss();update();});
   }
   ScrollView scroll=new ScrollView(this);scroll.addView(box);d.setView(scroll);d.show();
  }

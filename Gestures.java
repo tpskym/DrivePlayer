@@ -8,6 +8,8 @@ final class Gestures {
   if(h>=36&&h>1.5f*w)return VOLUME;
   return NONE;
  }
+ static boolean right(float x,int width){return x>=width/2f;}
+ static float brightness(float level,int steps){return Math.max(.01f,Math.min(1f,level+.08f*steps));}
  static int steps(float distance){
   return (int)(distance/32f);
  }

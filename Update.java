@@ -107,12 +107,38 @@ public class Update extends Service {
   return h.getInputStream();
  }
  static PackageInfo current(Context c)throws Exception{
-  return c.getPackageManager().getPackageInfo(c.getPackageName(),PackageManager.GET_SIGNING_CERTIFICATES);
+  return c.getPackageManager().getPackageInfo(c.getPackageName(),0);
  }
- static boolean valid(Context c,File f)throws Exception{
-  PackageInfo old=current(c),next=c.getPackageManager().getPackageArchiveInfo(f.getPath(),PackageManager.GET_SIGNING_CERTIFICATES);
-  return next!=null&&old.packageName.equals(next.packageName)&&next.getLongVersionCode()>old.getLongVersionCode()
-    &&next.signingInfo!=null&&Arrays.equals(old.signingInfo.getApkContentsSigners(),next.signingInfo.getApkContentsSigners());
+ static android.content.pm.Signature[] signers(PackageInfo p,boolean legacy){
+  if(p==null)return null;
+  if(legacy)return p.signatures;
+  return p.signingInfo==null?null:p.signingInfo.getApkContentsSigners();
+ }
+ static void verify(Context c,File f,long expected)throws Exception{
+  PackageManager pm=c.getPackageManager();
+  if(!f.isFile()||!f.canRead())throw new Failure("Не удалось прочитать APK");
+  for(int mode=0;mode<2;mode++){
+   boolean legacy=mode==1;
+   int flags=legacy?PackageManager.GET_SIGNATURES:PackageManager.GET_SIGNING_CERTIFICATES;
+   PackageInfo old,next;
+   try{
+    old=pm.getPackageInfo(c.getPackageName(),flags);
+    next=pm.getPackageArchiveInfo(f.getAbsolutePath(),flags);
+   }catch(RuntimeException e){if(!legacy)continue;throw new Failure("Android не смог разобрать APK");}
+   if(next==null){if(!legacy)continue;throw new Failure("Android не распознал APK");}
+   if(!old.packageName.equals(next.packageName))throw new Failure("Другое имя пакета");
+   long version=next.getLongVersionCode();
+   if(version<=old.getLongVersionCode())throw new Failure("Код версии "+version+" не новее установленного "+old.getLongVersionCode());
+   if(expected>0&&expected!=version)throw new Failure("Код версии APK не совпадает с выпуском");
+   android.content.pm.Signature[] before=signers(old,legacy),after=signers(next,legacy);
+   if(before==null||after==null||before.length==0||after.length==0){
+    if(!legacy)continue;
+    throw new Failure("Android не вернул сертификат подписи");
+   }
+   if(!Arrays.equals(before,after))throw new Failure("Сертификаты APK и установленного плеера различаются");
+   return;
+  }
+  throw new Failure("Подпись не проверена");
  }
  JSONArray assets(String url)throws Exception{
   ByteArrayOutputStream data=new ByteArrayOutputStream();
@@ -154,7 +180,7 @@ public class Update extends Service {
     for(byte b:sha.digest())digest.append(String.format("%02x",b&255));
     stage="Проверка APK";
     if(total!=size||!digest.toString().equals(a.getString("digest")))throw new Failure("Не совпадает SHA-256 или размер");
-    if(!valid(this,temp))throw new Failure("Проверьте подпись и версию приложения");
+    verify(this,temp,version);
     if(!temp.renameTo(file(this)))throw new Failure("Не удалось сохранить APK");
     return true;
    }finally{temp.delete();}
@@ -172,10 +198,11 @@ public class Update extends Service {
     if(!getPackageManager().canRequestPackageInstalls()){
      if(!asked){asked=true;startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));return;}
      explain(this,"Android запретил установку из этого источника");return;
-    }else if(valid(this,file(this))){
+    }else{
+     verify(this,file(this),0);
      startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(URI,MIME).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-    }else toast(this,"Проверьте обновления заново");
-   }catch(Exception e){explain(this,"Не удалось открыть установщик");return;}
+    }
+   }catch(Exception e){explain(this,"Установка · "+reason(e));return;}
    finish();
   }
  }

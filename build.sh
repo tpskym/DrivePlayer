@@ -11,6 +11,6 @@ javac -encoding UTF-8 --release 8 -cp "$jar" -d out/classes Player.java Gestures
 "$b/d8" --min-api 28 --lib "$jar" --output out out/classes/local/drive/player/*.class
 (cd out && zip -q base.apk classes.dex)
 "$b/zipalign" -f 4 out/base.apk out/aligned.apk
-"$b/apksigner" sign --ks ~/.android/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --out DrivePlayer.apk out/aligned.apk
+"$b/apksigner" sign --min-sdk-version 23 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --ks ~/.android/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --out DrivePlayer.apk out/aligned.apk
 "$b/apksigner" verify --verbose DrivePlayer.apk
 ls -lh DrivePlayer.apk
