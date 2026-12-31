@@ -164,8 +164,12 @@ public class Player extends Activity {
  }
  TextView symbol(LinearLayout r,int kind,String description,float weight,View.OnClickListener tap){
   TextView v=control(r,"",weight,20,kind==0?GREEN:PANEL,tap);
-  if(Math.abs(kind)<=1||Math.abs(kind)==3)v.setBackground(null);
-  v.setForeground(new Icon(kind,kind==0?BG:kind==2?GREEN:Math.abs(kind)==3?0xffadc1d4:0xfff0f6ff));
+  if(Math.abs(kind)<=1)v.setBackground(null);
+  if(Math.abs(kind)==3){
+   GradientDrawable key=(GradientDrawable)v.getBackground();
+   key.setColor(0xff1e3043);key.setStroke(dp(1),0xff435f75);key.setCornerRadius(dp(20));
+  }
+  v.setForeground(new Icon(kind,kind==0?BG:kind==2?GREEN:Math.abs(kind)==3?0xffd5e6f4:0xfff0f6ff));
   v.setContentDescription(description);return v;
  }
  TextView backFolder,forwardFolder;
@@ -545,7 +549,7 @@ public class Player extends Activity {
    else if(i==1)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==2)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==3)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else label(line,"Обновить · v1.14",1,22,v->{d.dismiss();update();});
+   else label(line,"Обновить · v1.15",1,22,v->{d.dismiss();update();});
   }
   ScrollView scroll=new ScrollView(this);scroll.addView(box);d.setView(scroll);d.show();
  }
