@@ -21,15 +21,30 @@ public class Update extends Service {
  static final int ID=51;
  static File file(Context c){return new File(c.getFilesDir(),"update.apk");}
  static void toast(Context c,String text){Toast.makeText(c,text,Toast.LENGTH_LONG).show();}
+ static final String LINK="https://github.com/"+REPO+"/releases/latest/download/DrivePlayer.apk";
+ static java.lang.ref.WeakReference<Activity> screen=new java.lang.ref.WeakReference<>(null);
+ static void copy(Activity a){
+  a.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("APK",LINK));
+  toast(a,"Ссылка скопирована");
+ }
+ static void explain(Activity a,String message){
+  new AlertDialog.Builder(a).setTitle("Не удалось обновить")
+   .setMessage(message+"\n\n"+LINK)
+   .setPositiveButton("Скачать",(d,i)->{
+    try{a.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(LINK)));}
+    catch(Exception e){copy(a);}
+   }).setNeutralButton("Копировать ссылку",(d,i)->copy(a))
+   .setNegativeButton("Закрыть",null).setOnDismissListener(d->{if(a instanceof Install)a.finish();}).show();
+ }
  static void begin(Activity a){
+  screen=new java.lang.ref.WeakReference<>(a);
   NotificationManager n=a.getSystemService(NotificationManager.class);
   n.createNotificationChannel(new NotificationChannel(CHANNEL,"Обновления",NotificationManager.IMPORTANCE_LOW));
   if(!n.areNotificationsEnabled()||n.getNotificationChannel(CHANNEL).getImportance()==0){
-   toast(a,"Включите уведомления для показа загрузки");
-   try{a.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,a.getPackageName()));}catch(Exception ignored){}
+   explain(a,"Уведомления отключены. Разрешите их в настройках Android или скачайте APK вручную.");
    return;
   }
-  a.startForegroundService(new Intent(a,Update.class));
+  try{a.startForegroundService(new Intent(a,Update.class));}catch(Exception e){explain(a,reason(e));return;}
   toast(a,"Проверяю обновления…");
  }
  NotificationManager manager;
@@ -45,16 +60,22 @@ public class Update extends Service {
   manager.cancel(ID+1);
   startForeground(ID,note("Проверка обновлений").setProgress(0,0,true).build());
   new Thread(()->{
-   String result;boolean ready=false;
+   String result;boolean ready=false,error=false;
    try{ready=fetch();result=ready?"Обновление готово. Нажмите для установки":"Установлена последняя версия";}
-   catch(Exception e){result=stage+" · "+reason(e);}
-   final boolean ok=ready;final String msg=result;
+   catch(Exception e){error=true;result=stage+" · "+reason(e);}
+   final boolean ok=ready,failed=error;final String msg=result;
    new Handler(getMainLooper()).post(()->{
     stopForeground(STOP_FOREGROUND_REMOVE);
     Notification.Builder done=note(msg).setStyle(new Notification.BigTextStyle().bigText(msg)).setSmallIcon(android.R.drawable.stat_sys_download_done).setAutoCancel(true);
     if(ok){
      PendingIntent open=PendingIntent.getActivity(this,1,new Intent(this,Install.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
      done.setContentIntent(open).addAction(new Notification.Action.Builder(null,"Установить",open).build());
+    }else if(failed){
+     Activity a=screen.get();
+     if(a!=null&&!a.isFinishing()&&!a.isDestroyed()&&a.hasWindowFocus())explain(a,msg);
+     PendingIntent download=PendingIntent.getActivity(this,2,new Intent(Intent.ACTION_VIEW,Uri.parse(LINK)),PendingIntent.FLAG_IMMUTABLE);
+     done.setContentIntent(download).setStyle(new Notification.BigTextStyle().bigText(msg+"\n"+LINK))
+      .addAction(new Notification.Action.Builder(null,"Скачать APK",download).build());
     }else done.setTimeoutAfter(15000);
     manager.notify(ID+1,done.build());toast(getApplicationContext(),msg);
     running=false;stopSelf();
@@ -70,6 +91,9 @@ public class Update extends Service {
   if(e instanceof ConnectException)return "Нет подключения к GitHub";
   if(e instanceof JSONException)return "Неверный ответ GitHub";
   if(e instanceof Failure)return e.getMessage();
+  if(e instanceof SecurityException)return "Android запретил доступ";
+  if(e instanceof java.net.NoRouteToHostException)return "Нет маршрута до GitHub";
+  if(e instanceof IOException)return "Ошибка чтения или сети ("+e.getClass().getSimpleName()+")";
   return e.getClass().getSimpleName();
  }
  static class Failure extends IOException{Failure(String msg){super(msg);}}
@@ -147,11 +171,11 @@ public class Update extends Service {
    try{
     if(!getPackageManager().canRequestPackageInstalls()){
      if(!asked){asked=true;startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));return;}
-     toast(this,"Установка не разрешена");
+     explain(this,"Android запретил установку из этого источника");return;
     }else if(valid(this,file(this))){
      startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(URI,MIME).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
     }else toast(this,"Проверьте обновления заново");
-   }catch(Exception e){toast(this,"Не удалось открыть установщик");}
+   }catch(Exception e){explain(this,"Не удалось открыть установщик");return;}
    finish();
   }
  }
