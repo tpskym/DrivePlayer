@@ -60,8 +60,23 @@ public class Player extends Activity {
   LinearLayout r=new LinearLayout(this);
   parent.addView(r,new LinearLayout.LayoutParams(-1,0,weight));return r;
  }
+ final class PlayerLabel extends TextView {
+  private Icon glyph;
+  PlayerLabel(){super(Player.this);}
+  void showIcon(Icon icon){
+   glyph=icon;
+   setWillNotDraw(false);
+   invalidate();
+  }
+  @Override protected void onDraw(android.graphics.Canvas canvas){
+   if(glyph==null){super.onDraw(canvas);return;}
+   int x=getScrollX(),y=getScrollY();
+   glyph.setBounds(x,y,x+getWidth(),y+getHeight());
+   glyph.draw(canvas);
+  }
+ }
  TextView label(LinearLayout r,String s,float w,int size,View.OnClickListener action){
-  TextView v=new TextView(this);
+  TextView v=new PlayerLabel();
   v.setSingleLine();v.setEllipsize(android.text.TextUtils.TruncateAt.END);
   v.setGravity(Gravity.CENTER);v.setTextColor(0xfff3f8ff);v.setText(s);
   v.setAutoSizeTextTypeUniformWithConfiguration(16,size,1,2);
@@ -182,7 +197,7 @@ public class Player extends Activity {
    GradientDrawable key=(GradientDrawable)v.getBackground();
    key.setColor(0xff1e3043);key.setStroke(dp(1),0xff435f75);key.setCornerRadius(dp(20));
   }
-  v.setForeground(new Icon(kind,kind==0?BG:kind==2?GREEN:Math.abs(kind)==3?0xffd5e6f4:0xfff0f6ff));
+  ((PlayerLabel)v).showIcon(new Icon(kind,kind==0?BG:kind==2?GREEN:Math.abs(kind)==3?0xffd5e6f4:0xfff0f6ff));
   v.setContentDescription(description);return v;
  }
  TextView backFolder,forwardFolder;
@@ -225,8 +240,23 @@ public class Player extends Activity {
   v.setText(text);
   v.setContentDescription((direction<0?"Предыдущая папка, ":"Следующая папка, ")+text);
  }
+ boolean fullscreen;
+ void applyScreen(Window window){
+  if(window==null)return;
+  int flags=View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_FULLSCREEN|
+    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_STABLE|
+    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+  window.getDecorView().setSystemUiVisibility(fullscreen?flags:View.SYSTEM_UI_FLAG_VISIBLE);
+ }
+ @Override public void onWindowFocusChanged(boolean focused){
+  super.onWindowFocusChanged(focused);if(focused)applyScreen(getWindow());
+ }
+ void showPanel(Dialog panel){
+  applyScreen(panel.getWindow());panel.show();applyScreen(panel.getWindow());
+ }
  protected void onCreate(Bundle b){
   super.onCreate(b);
+  fullscreen=getSharedPreferences("controls",0).getBoolean("fullscreen",true);applyScreen(getWindow());
   method=getSharedPreferences("controls",0).getInt("method",1);
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
   LinearLayout main=new LinearLayout(this);main.setOrientation(1);main.setBackgroundColor(BG);
@@ -276,7 +306,7 @@ public class Player extends Activity {
   ((GradientDrawable)night.getBackground()).setShape(GradientDrawable.OVAL);
   forwardFolder=destination(r,1);
   nightShade=getSharedPreferences("controls",0).getInt("nightShade",65);
-  shade=new View(this);shade.setBackgroundColor(0xff000000);shade.setVisibility(View.GONE);
+  shade=new NightShade();shade.setVisibility(View.GONE);
   shade.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
   addContentView(shade,new ViewGroup.LayoutParams(-1,-1));
   bindService(new Intent(this,Playback.class),connection,BIND_AUTO_CREATE);
@@ -321,7 +351,7 @@ public class Player extends Activity {
  int nightShade;
  boolean shadeChanged;
  final Runnable restoreNightLabel=()->{
-  night.setText("");night.setForeground(new Icon(5,0xffc1d4ff));
+  night.setText("");((PlayerLabel)night).showIcon(new Icon(5,0xffc1d4ff));
   night.setContentDescription(this.dim?"Дневной режим":"Ночной режим");
  };
  void saveShade(){
@@ -329,8 +359,23 @@ public class Player extends Activity {
   getSharedPreferences("controls",0).edit().putInt("nightShade",nightShade).apply();
   shadeChanged=false;
  }
+ final class NightShade extends View {
+  final int[] buttonXY=new int[2],shadeXY=new int[2];
+  final android.graphics.Path cutout=new android.graphics.Path();
+  NightShade(){super(Player.this);setWillNotDraw(false);}
+  @Override protected void onDraw(android.graphics.Canvas c){
+   int amount=Gestures.shadeAtButton(nightShade,drawer!=null);
+   if(amount==nightShade){c.drawARGB(Math.round(nightShade*2.55f),0,0,0);return;}
+   night.getLocationInWindow(buttonXY);getLocationInWindow(shadeXY);
+   float cx=buttonXY[0]-shadeXY[0]+night.getWidth()/2f;
+   float cy=buttonXY[1]-shadeXY[1]+night.getHeight()/2f;
+   cutout.reset();cutout.addCircle(cx,cy,Math.min(night.getWidth(),night.getHeight())/2f,android.graphics.Path.Direction.CW);
+   c.save();c.clipOutPath(cutout);c.drawARGB(Math.round(nightShade*2.55f),0,0,0);c.restore();
+   c.save();c.clipPath(cutout);c.drawARGB(Math.round(amount*2.55f),0,0,0);c.restore();
+  }
+ }
  void showShade(){
-  shade.setAlpha(nightShade/100f);
+  shade.invalidate();
   shade.setVisibility(dim?View.VISIBLE:View.GONE);
   shade.bringToFront();
  }
@@ -359,7 +404,7 @@ public class Player extends Activity {
   if(right){
    if(dim){
     nightShade=Gestures.nightShade(nightShade,steps);shadeChanged=true;showShade();
-    night.setForeground(null);night.setText("−"+nightShade+"%");
+    ((PlayerLabel)night).showIcon(null);night.setText("−"+nightShade+"%");
     ui.removeCallbacks(restoreNightLabel);ui.postDelayed(restoreNightLabel,900);
     return;
    }
@@ -430,7 +475,7 @@ public class Player extends Activity {
     ui.postDelayed(this,300);
    }
   };
-  d.setOnDismissListener(x->ui.removeCallbacks(watch));d.setContentView(box);d.show();watch.run();
+  d.setOnDismissListener(x->ui.removeCallbacks(watch));d.setContentView(box);showPanel(d);watch.run();
  }
  public boolean dispatchTouchEvent(MotionEvent event){
   int action=event.getActionMasked();
@@ -473,7 +518,7 @@ public class Player extends Activity {
  }
  void closeApps(){
   if(drawer==null)return;
-  ((ViewGroup)drawer.getParent()).removeView(drawer);drawer=null;
+  ((ViewGroup)drawer.getParent()).removeView(drawer);drawer=null;shade.invalidate();
  }
  public void onBackPressed(){
   if(drawer!=null){closeApps();return;}
@@ -583,7 +628,7 @@ public class Player extends Activity {
   LinearLayout actions=new LinearLayout(this);box.addView(actions,-1,dp(62));
   label(actions,"Копировать ссылку",1.65f,19,v->Update.copy(this));
   label(actions,"Закрыть",1,19,v->dialog.dismiss());
-  dialog.setContentView(page);dialog.show();
+  dialog.setContentView(page);showPanel(dialog);
  }
  void settings(){
   LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setBackgroundColor(BG);
@@ -593,16 +638,21 @@ public class Player extends Activity {
   info.setPadding(dp(16),dp(10),dp(16),dp(10));
   info.setText("Общая папка — "+(engine.root==null?"не выбрана":DocumentsContract.getTreeDocumentId(engine.root)));
   box.addView(info);
-  for(int i=0;i<6;i++){
+  for(int i=0;i<7;i++){
    LinearLayout line=new LinearLayout(this);box.addView(line,new LinearLayout.LayoutParams(-1,dp(66)));
    if(i==0)label(line,"Выбрать общую папку",1,22,v->{d.dismiss();pick();});
-   else if(i==1)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
-   else if(i==2)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
-   else if(i==3)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else if(i==4)label(line,"Обновить · v1.17",1,22,v->{d.dismiss();update();});
+   else if(i==1)label(line,fullscreen?"Полный экран · Вкл":"Полный экран · Выкл",1,22,v->{
+    fullscreen=!fullscreen;
+    getSharedPreferences("controls",0).edit().putBoolean("fullscreen",fullscreen).apply();
+    d.dismiss();applyScreen(getWindow());
+   }).setTextColor(fullscreen?GREEN:0xfff3f8ff);
+   else if(i==2)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
+   else if(i==3)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
+   else if(i==4)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
+   else if(i==5)label(line,"Обновить · v1.18",1,22,v->{d.dismiss();update();});
    else label(line,"Поделиться приложением · QR",1,21,v->{d.dismiss();sharePlayer();}).setTextColor(GREEN);
   }
-  ScrollView scroll=new ScrollView(this);scroll.addView(box);d.setView(scroll);d.show();
+  ScrollView scroll=new ScrollView(this);scroll.addView(box);d.setView(scroll);showPanel(d);
  }
  void showFolders(){
   if(engine.single&&engine.root!=null){engine.scan(engine.root,true);return;}
@@ -666,7 +716,7 @@ public class Player extends Activity {
    if(event.getAction()==KeyEvent.ACTION_UP)browser.back();
    return true;
   });
-  dialog.show();
+  showPanel(dialog);
  }
  void update(){
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0){

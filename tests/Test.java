@@ -57,6 +57,10 @@ class Test {
   assert Gestures.transport(-63,0,386,62,64)==Gestures.PLAY;
   assert Gestures.transport(63,0,386,62,64)==Gestures.PLAY;
   assert Gestures.transport(-100,63,386,62,64)==Gestures.NONE;
+  assert Gestures.shadeAtButton(90,false)==25;
+  assert Gestures.shadeAtButton(65,false)==25;
+  assert Gestures.shadeAtButton(10,false)==10;
+  assert Gestures.shadeAtButton(90,true)==90;
   System.out.println("Library and gestures OK");
  }
 }
