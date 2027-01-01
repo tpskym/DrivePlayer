@@ -203,7 +203,7 @@ public class Playback extends Service {
      }
     }catch(RuntimeException ignored){}
    }
-   list.sort((a,b)->{int n=a.folder.compareTo(b.folder);return n==0?a.name.compareToIgnoreCase(b.name):n;});
+   list.sort((a,b)->{int n=FolderTree.comparePaths(a.folder,b.folder);return n==0?a.name.compareToIgnoreCase(b.name):n;});
    ui.post(()->{
     if(token!=generation)return;
     if(list.isEmpty()&&retries>0){

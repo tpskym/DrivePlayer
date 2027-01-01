@@ -682,7 +682,7 @@ public class Player extends Activity {
    else if(i==2)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==3)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==4)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else if(i==5)label(line,"Обновить · v1.23",1,22,v->{d.dismiss();update();});
+   else if(i==5)label(line,"Обновить · v1.24",1,22,v->{d.dismiss();update();});
    else if(i==6)label(line,Update.autoEnabled(this)?"Автообновление по Wi-Fi · Вкл":"Автообновление по Wi-Fi · Выкл",1,21,v->{
     boolean enable=!Update.autoEnabled(this);
     getSharedPreferences("controls",0).edit().putBoolean("wifiUpdates",enable).apply();
@@ -729,9 +729,10 @@ public class Player extends Activity {
    TextView listen=label(bottom,"",1,23,v->playFolder());
    void back(){if(level.parent==null)dialog.dismiss();else open(level.parent);}
    void playFolder(){
-    if(engine==null||level.first<0)return;
+    int target=level.startTrack();
+    if(engine==null||target<0||target>=engine.songs.size())return;
     dialog.dismiss();
-    if(engine.mp==null||engine.folders.get(engine.group)!=level.first)engine.chooseFolder(level.first);
+    if(engine.mp==null||engine.folders.get(engine.group)!=target)engine.chooseFolder(target);
     else if(!engine.want)engine.toggle();
    }
    void open(FolderTree node){
@@ -741,12 +742,14 @@ public class Player extends Activity {
     heading.setText(node.name);heading.setTextColor(GREEN);
     heading.setSingleLine(false);heading.setMaxLines(2);heading.setHorizontallyScrolling(false);
     up.setEnabled(node.parent!=null);up.setAlpha(node.parent==null?.35f:1f);
-    listen.setEnabled(count>0);
-    listen.setBackgroundTintList(android.content.res.ColorStateList.valueOf(count>0?GREEN:PANEL));
-    listen.setTextColor(count>0?BG:0xffc7d6e5);
+    boolean playable=node.startTrack()>=0;
+    listen.setEnabled(playable);
+    listen.setBackgroundTintList(android.content.res.ColorStateList.valueOf(playable?GREEN:PANEL));
+    listen.setTextColor(playable?BG:0xffc7d6e5);
     listen.setSingleLine(false);listen.setMaxLines(2);listen.setHorizontallyScrolling(false);
     listen.setPadding(dp(12),0,dp(12),0);
-    listen.setText(count>0?"▶  Слушать «"+node.name+"»":"Откройте папку с музыкой");
+    String action=items.isEmpty()?"▶  Слушать «":"▶  Слушать всё в «";
+    listen.setText(playable?action+node.name+"»":"Здесь нет музыки");
     notifyDataSetChanged();list.setSelection(positions.getOrDefault(node,0));
    }
    public int getCount(){return items.size()+count;}

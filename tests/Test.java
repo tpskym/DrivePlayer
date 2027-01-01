@@ -7,7 +7,15 @@ class Test {
   assert a.parent==b.parent && a.parent.children.size()==2;
   assert a.parent.parent.parent==root && root.parent==null;
   assert c!=a && c.parent!=a.parent;
+  assert root.first==-1&&root.startTrack()==0;
+  assert a.parent.first==-1&&a.parent.startTrack()==0;
+  assert c.parent.startTrack()==6&&b.startTrack()==3;
+  assert new FolderTree("empty",null).startTrack()==-1;
+  String[] paths={"/Rock 2","/Rock/Band/Album","/Rock","/Rock/Band","/Rock-2",""};
+  java.util.Arrays.sort(paths,FolderTree::comparePaths);
+  assert java.util.Arrays.equals(paths,new String[]{"","/Rock","/Rock/Band","/Rock/Band/Album","/Rock 2","/Rock-2"});
   assert root.add("/Rock/Band",9)==a.parent && a.parent.first==9;
+  assert a.parent.startTrack()==9;
   assert root.add("",10)==root && root.children.size()==2;
   for(String folder:new String[]{".Trashes","__MACOSX","System Volume Information","$RECYCLE.BIN"})
    assert Library.systemFolder(folder);
