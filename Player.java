@@ -86,7 +86,7 @@ public class Player extends Activity {
   LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,w);
   p.setMargins(dp(4),dp(4),dp(4),dp(4));r.addView(v,p);
   if(action!=null){
-   GradientDrawable d=new GradientDrawable();d.setColor(PANEL);d.setCornerRadius(dp(14));
+   GradientDrawable d=new GradientDrawable();d.setColor(PANEL);d.setCornerRadius(dp(24));
    v.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x55ffffff),d,null));
    v.setOnClickListener(view->{if(engine!=null)action.onClick(view);});v.setFocusable(true);
   }
@@ -111,7 +111,7 @@ public class Player extends Activity {
     ink.setColor(GREEN);c.drawCircle(b.exactCenterX(),b.exactCenterY(),radius*.91f,ink);
     ink.setColor(BG);
    }
-   float scale=Math.min(dp(kind==0?66:kind==2||kind==4||kind==5?36:Math.abs(kind)==3?44:52),Math.min(b.width(),b.height())*(kind==0?.48f:.91f))/48f;
+   float scale=Math.min(dp(kind==0?66:kind==5?50:kind==2||kind==4?36:Math.abs(kind)==3?44:52),Math.min(b.width(),b.height())*(kind==0?.48f:.91f))/48f;
    c.save();c.translate(b.exactCenterX(),b.exactCenterY());c.scale(kind==-1||kind==-8?-scale:scale,scale);
    if(kind==4){
     for(int j=0;j<8;j++){c.drawRoundRect(-3,-20,3,-12,1,1,ink);c.rotate(45);}
@@ -200,7 +200,11 @@ public class Player extends Activity {
   });
   mainButtons.add(v);
   GradientDrawable shape=new GradientDrawable();shape.setColor(fill);
-  shape.setCornerRadius(dp(fill==GREEN?28:18));v.setBackground(shape);
+  v.setBackground(shape);
+  v.addOnLayoutChangeListener((button,l,t,r,b,ol,ot,or,ob)->{
+   if(button.getBackground()==shape&&shape.getShape()==GradientDrawable.RECTANGLE)
+    shape.setCornerRadius(Math.min(r-l,b-t)*.43f);
+  });
   v.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
   return v;
  }
@@ -209,7 +213,7 @@ public class Player extends Activity {
   if(Math.abs(kind)<=1)v.setBackground(null);
   if(Math.abs(kind)==3){
    GradientDrawable key=(GradientDrawable)v.getBackground();
-   key.setColor(0xff1e3043);key.setStroke(dp(1),0xff435f75);key.setCornerRadius(dp(20));
+   key.setColor(0xff1e3043);key.setStroke(dp(1),0xff435f75);
   }
   ((PlayerLabel)v).showIcon(new Icon(kind,kind==0?BG:kind==2?GREEN:Math.abs(kind)==3?0xffd5e6f4:0xfff0f6ff));
   v.setContentDescription(description);return v;
@@ -234,7 +238,7 @@ public class Player extends Activity {
   Icon arrow=small(direction*8,GREEN,25);
   v.setCompoundDrawables(direction<0?arrow:null,null,direction>0?arrow:null,null);
   GradientDrawable shape=(GradientDrawable)v.getBackground();
-  shape.setStroke(dp(1),0xff2b4157);shape.setCornerRadius(dp(24));
+  shape.setStroke(dp(1),0xff2b4157);
   return v;
  }
  void destinationName(TextView v,int direction){
@@ -305,7 +309,7 @@ public class Player extends Activity {
   transportRow=r=row(main,2.01f);
   int inset=Math.min(dp(48),getResources().getDisplayMetrics().widthPixels/16);
   r.setPadding(inset,0,inset,0);
-  GradientDrawable strip=new GradientDrawable();strip.setColor(0xff142335);strip.setCornerRadius(dp(62));
+  GradientDrawable strip=new GradientDrawable();strip.setColor(0xff142335);strip.setCornerRadius(dp(512));
   r.setBackground(new android.graphics.drawable.InsetDrawable(strip,dp(4),dp(13),dp(4),dp(13)));
   previousTrack=symbol(r,-1,"Предыдущий трек",1,v->engine.step(-1));
   play=symbol(r,0,"Воспроизвести",1.15f,v->{if(engine.root==null&&engine.songs.isEmpty())settings();else engine.toggle();});
@@ -320,7 +324,15 @@ public class Player extends Activity {
   });
   r=row(main,1.42f);
   backFolder=destination(r,-1);
-  night=fixed(symbol(r,5,"Ночной режим",1,v->toggleNight()),54,54);
+  night=fixed(symbol(r,5,"Ночной режим",1,v->toggleNight()),76,76);
+  r.addOnLayoutChangeListener((rowView,l,t,rightEdge,lower,ol,ot,or,ob)->{
+   int diameter=Math.min(dp(76),lower-t-dp(8));
+   LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)night.getLayoutParams();
+   if(diameter>0&&lp.height!=diameter){
+    lp.width=lp.height=diameter;night.setLayoutParams(lp);
+    rowView.post(rowView::requestLayout);
+   }
+  });
   ((GradientDrawable)night.getBackground()).setShape(GradientDrawable.OVAL);
   forwardFolder=destination(r,1);
   nightShade=getSharedPreferences("controls",0).getInt("nightShade",65);
@@ -663,7 +675,7 @@ public class Player extends Activity {
    else if(i==2)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==3)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==4)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else if(i==5)label(line,"Обновить · v1.19",1,22,v->{d.dismiss();update();});
+   else if(i==5)label(line,"Обновить · v1.20",1,22,v->{d.dismiss();update();});
    else if(i==6)label(line,HomeReturn.enabled(this)?"Возврат после сна · Вкл":"Возврат после сна · Выкл",1,21,v->{
     boolean enable=!HomeReturn.enabled(this);
     getSharedPreferences("controls",0).edit().putBoolean("wakeHome",enable).apply();
