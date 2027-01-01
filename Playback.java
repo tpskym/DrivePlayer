@@ -155,7 +155,7 @@ public class Playback extends Service {
  boolean single;
  void external(Uri uri){
   if("local.drive.player.update".equals(uri.getAuthority()))return;
-  clearHistory();
+  clearHistory();selectScope(null);
   for(int i=0;i<songs.size();i++){
    if(uri.equals(songs.get(i).uri)){order=shuffled&&!single?newOrder(i,true):null;load(i,0);return;}
   }
@@ -219,10 +219,33 @@ public class Playback extends Service {
      if(i==0||!s.folder.equals(list.get(i-1).folder))folders.add(i);
      if(last.equals(s.uri.toString())){selected=i;offset=prefs.getInt("ms",0);}
     }
-    restoreOrder(selected,last.equals(songs.get(selected).uri.toString()));
+    boolean found=last.equals(songs.get(selected).uri.toString());
+    selectScope(restore?prefs.getString("mixFolder",null):"");
+    if(!found&&scope.path!=null)selected=folders.get(scope.start);
+    restoreOrder(selected,found);
     load(order==null?selected:order.current(),offset);
    });
   });
+ }
+ FolderTree.Scope scope=new FolderTree.Scope(null,0,0);
+ void selectScope(String path){
+  scope=FolderTree.scope(path,folders.size(),i->songs.get(folders.get(i)).folder);
+ }
+ int mixEnd(int g){return endOf(scope.limit(g)-1);}
+ void playSelection(FolderTree node){
+  int first=node.startTrack();
+  boolean same=node.path.equals(scope.path);
+  selectScope(node.path);
+  if(mp!=null&&(same||!shuffled||node.children.isEmpty())&&group>=scope.start&&group<scope.end){
+   if(!same){
+    clearHistory();
+    order=shuffled?newOrder(index,true):null;
+    if(ready)checkpoint();
+   }
+   if(!want)toggle();
+   refresh();return;
+  }
+  chooseFolder(first);
  }
  boolean shuffled;
  final Random random=new Random();
@@ -230,7 +253,8 @@ public class Playback extends Service {
  final Map<Integer,Integer> lastFirst=new HashMap<>();
  void clearHistory(){previousOrder=null;forwardOrder=null;}
  FolderOrder fresh(int g){
-  int first=folders.get(g),end=endOf(g),n=end-first;
+  g=scope.first(g);
+  int first=folders.get(g),end=mixEnd(g),n=end-first;
   Integer old=lastFirst.get(g);
   int anchor=-1;
   if(n>1&&old!=null)anchor=first+Math.floorMod(old-first+1+random.nextInt(n-1),n);
@@ -245,13 +269,13 @@ public class Playback extends Service {
  int endOf(int g){return g+1<folders.size()?folders.get(g+1):songs.size();}
  FolderOrder newOrder(int track,boolean keep){
   int g=groupOf(track);
-  return new FolderOrder(folders.get(g),endOf(g),random.nextLong(),keep?track:-1);
+  return new FolderOrder(folders.get(scope.first(g)),mixEnd(g),random.nextLong(),keep?track:-1);
  }
  void toggleShuffle(){
   clearHistory();shuffled=!shuffled;
   order=shuffled&&!single&&mp!=null?newOrder(index,true):null;
   prefs.edit().putBoolean("shuffle",shuffled).remove("orderSong").apply();
-  if(order!=null)lastFirst.put(group,order.tracks[0]);
+  if(order!=null)lastFirst.put(scope.first(group),order.tracks[0]);
   if(ready)checkpoint();
   refresh();
  }
@@ -260,7 +284,7 @@ public class Playback extends Service {
   if(!shuffled||single)return;
   String key=songs.get(track).uri.toString();
   if(restored&&key.equals(prefs.getString("orderSong",""))){
-   int g=groupOf(track),start=folders.get(g),end=endOf(g);
+   int g=groupOf(track),start=folders.get(scope.first(g)),end=mixEnd(g);
    if(prefs.getInt("orderCount",0)==end-start){
     int anchor=prefs.getInt("orderAnchor",-1);
     order=new FolderOrder(start,end,prefs.getLong("orderSeed",0),anchor<0?-1:start+anchor);
@@ -268,7 +292,7 @@ public class Playback extends Service {
    }
   }
   if(order==null)order=newOrder(track,restored);
-  lastFirst.put(groupOf(track),order.tracks[0]);
+  lastFirst.put(scope.first(groupOf(track)),order.tracks[0]);
  }
  void chooseFolder(int first){
   clearHistory();order=shuffled&&!single?fresh(groupOf(first)):null;
@@ -279,15 +303,15 @@ public class Playback extends Service {
   if(order==null||order.current()!=index)order=newOrder(index,true);
   if(direction>0&&order.last()){
    previousOrder=order;
-   int target=FolderTree.neighbor(group,1,folders.size());
+   int target=scope.limit(group)%folders.size();
    if(forwardOrder!=null&&forwardOrder.first==folders.get(target))order=forwardOrder;
-   else order=folders.size()==1?order.newRound(random):fresh(target);
+   else order=order.tracks.length==songs.size()?order.newRound(random):fresh(target);
    forwardOrder=null;order.cursor=0;
    return order.current();
   }
   if(direction<0&&order.cursor==0){
    forwardOrder=order;
-   int target=FolderTree.neighbor(group,-1,folders.size());
+   int target=scope.first(FolderTree.neighbor(scope.first(group),-1,folders.size()));
    if(previousOrder!=null&&previousOrder.first==folders.get(target))order=previousOrder;
    else order=fresh(target);
    previousOrder=null;order.cursor=order.tracks.length-1;
@@ -297,7 +321,10 @@ public class Playback extends Service {
  }
  void step(int d){if(!songs.isEmpty())load(advance(d),0);}
  void jump(int d){
-  if(!folders.isEmpty())chooseFolder(folders.get(FolderTree.neighbor(group,d,folders.size())));
+  if(!folders.isEmpty()){
+   selectScope(null);
+   chooseFolder(folders.get(FolderTree.neighbor(group,d,folders.size())));
+  }
  }
  void release(){
   ui.removeCallbacks(periodicSave);ready=want=false;if(mp!=null){mp.release();mp=null;}
@@ -379,7 +406,7 @@ public class Playback extends Service {
   if(!ready||single||root==null)return;
   String key=songs.get(index).uri.toString();
   SharedPreferences.Editor state=prefs.edit().putString("root",root.toString()).putString("song",key).putInt("ms",position);
-  state.putBoolean("paused",!want);
+  state.putBoolean("paused",!want).putString("mixFolder",scope.path);
   if(shuffled&&order!=null){
    state.putString("orderSong",key).putLong("orderSeed",order.seed)
     .putInt("orderCount",order.tracks.length)

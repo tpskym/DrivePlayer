@@ -20,12 +20,33 @@ final class FolderTree {
   }
   return Integer.compare(a.length(),b.length());
  }
+ static final class Scope {
+  final String path;
+  final int start,end;
+  Scope(String path,int start,int end){this.path=path;this.start=start;this.end=end;}
+  int first(int group){return group>=start&&group<end?start:group;}
+  int limit(int group){return group>=start&&group<end?end:group+1;}
+ }
+ static Scope scope(String path,int count,java.util.function.IntFunction<String> folder){
+  if(path==null)return new Scope(null,0,0);
+  String prefix=path+"/";
+  int start=-1,end=0;
+  for(int i=0;i<count;i++){
+   String item=folder.apply(i);
+   if(item.equals(path)||item.startsWith(prefix)){
+    if(start<0)start=i;
+    end=i+1;
+   }else if(start>=0)break;
+  }
+  return start<0?new Scope(null,0,0):new Scope(path,start,end);
+ }
+ final String path;
  final String name;
  final FolderTree parent;
  final Map<String,FolderTree> children=new LinkedHashMap<>();
  int first=-1,firstBelow=-1;
  int startTrack(){return first>=0?first:firstBelow;}
- FolderTree(String name,FolderTree parent){this.name=name;this.parent=parent;}
+ FolderTree(String name,FolderTree parent){this.name=name;this.parent=parent;this.path=parent==null?"":parent.path+"/"+name;}
  FolderTree add(String path,int track){
   FolderTree node=this;
   for(String part:path.split("/")){
