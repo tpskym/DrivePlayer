@@ -1,6 +1,11 @@
 package local.drive.player;
 
 import android.app.*;
+import android.app.job.*;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.content.*;
 import android.content.pm.*;
 import android.database.*;
@@ -61,8 +66,9 @@ public class Update extends Service {
   startForeground(ID,note("Проверка обновлений").setProgress(0,0,true).build());
   new Thread(()->{
    String result;boolean ready=false,error=false;
-   try{ready=fetch();result=ready?"Обновление готово. Нажмите для установки":"Установлена последняя версия";}
-   catch(Exception e){error=true;result=stage+" · "+reason(e);}
+   Download manual=new Download(this,null,false);
+   try{ready=manual.fetch();result=ready?"Обновление готово. Нажмите для установки":"Установлена последняя версия";}
+   catch(Exception e){error=true;result=manual.stage+" · "+reason(e);}
    final boolean ok=ready,failed=error;final String msg=result;
    new Handler(getMainLooper()).post(()->{
     stopForeground(STOP_FOREGROUND_REMOVE);
@@ -83,7 +89,7 @@ public class Update extends Service {
   }).start();
   return START_NOT_STICKY;
  }
- String stage="Проверка";
+
  static String reason(Exception e){
   if(e instanceof javax.net.ssl.SSLException)return "Ошибка TLS. Проверьте дату и время";
   if(e instanceof UnknownHostException)return "Нет связи с GitHub (DNS)";
@@ -97,15 +103,6 @@ public class Update extends Service {
   return e.getClass().getSimpleName();
  }
  static class Failure extends IOException{Failure(String msg){super(msg);}}
- static InputStream open(String url)throws Exception{
-  HttpURLConnection h=(HttpURLConnection)new URL(url).openConnection();
-  h.setRequestProperty("User-Agent","DrivePlayer-Android");
-  h.setConnectTimeout(12000);h.setReadTimeout(20000);h.setUseCaches(false);
-  int code=h.getResponseCode();
-  if(code!=200)throw new Failure("GitHub HTTP "+code);
-  if(!"https".equals(h.getURL().getProtocol()))throw new Failure("Требуется HTTPS");
-  return h.getInputStream();
- }
  static PackageInfo current(Context c)throws Exception{
   return c.getPackageManager().getPackageInfo(c.getPackageName(),0);
  }
@@ -140,6 +137,132 @@ public class Update extends Service {
   }
   throw new Failure("Подпись не проверена");
  }
+ static final int WIFI_JOB=1917;
+ static final long INTERVAL=6*60*60*1000L;
+ static boolean autoEnabled(Context c){
+  return c.getSharedPreferences("controls",0).getBoolean("wifiUpdates",true);
+ }
+ static boolean schedule(Context c){
+  JobScheduler scheduler=c.getSystemService(JobScheduler.class);
+  try{
+   if(!autoEnabled(c)){scheduler.cancel(WIFI_JOB);return true;}
+   if(scheduler.getPendingJob(WIFI_JOB)!=null)return true;
+   NetworkRequest wifi=new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+     .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build();
+   JobInfo job=new JobInfo.Builder(WIFI_JOB,new ComponentName(c,WifiJob.class))
+     .setRequiredNetwork(wifi).setPersisted(true).setPeriodic(INTERVAL)
+     .setBackoffCriteria(15*60*1000L,JobInfo.BACKOFF_POLICY_LINEAR).build();
+   return scheduler.schedule(job)==JobScheduler.RESULT_SUCCESS;
+  }catch(RuntimeException e){return false;}
+ }
+ static void readyNotice(Context c){
+  NotificationManager n=c.getSystemService(NotificationManager.class);
+  PendingIntent open=PendingIntent.getActivity(c,1,new Intent(c,Install.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+  n.notify(ID+1,new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download_done)
+    .setContentTitle("Автоплеер · обновление загружено").setContentText("Нажмите для установки")
+    .setAutoCancel(true).setContentIntent(open)
+    .addAction(new Notification.Action.Builder(null,"Установить",open).build()).build());
+ }
+ public static class WifiJob extends JobService {
+  volatile Download active;
+  @Override public boolean onStartJob(JobParameters params){
+   if(!autoEnabled(this))return false;
+   NotificationManager n=getSystemService(NotificationManager.class);
+   n.createNotificationChannel(new NotificationChannel(CHANNEL,"Обновления",NotificationManager.IMPORTANCE_LOW));
+   Download download=new Download(this,params.getNetwork(),true);
+   active=download;
+   new Thread(()->{
+    boolean retry=false;
+    try{
+     if(download.fetch()&&!download.cancelled&&autoEnabled(this)){
+      if(!tryInstall(this))readyNotice(this);
+     }
+    }catch(Exception e){retry=true;}
+    final boolean later=retry;
+    new Handler(getMainLooper()).post(()->{
+     if(active!=download)return;
+     active=null;n.cancel(ID+2);jobFinished(params,later);
+    });
+   },"WiFiUpdate").start();
+   return true;
+  }
+  @Override public boolean onStopJob(JobParameters params){
+   Download job=active;active=null;
+   if(job!=null)job.cancelled=true;
+   getSystemService(NotificationManager.class).cancel(ID+2);
+   return autoEnabled(this);
+  }
+ }
+ static boolean tryInstall(Context c){
+  if(Build.VERSION.SDK_INT<31||!c.getPackageManager().canRequestPackageInstalls())return false;
+  PackageInstaller installer=c.getPackageManager().getPackageInstaller();
+  int sessionId=-1;
+  try{
+   File apk=file(c);verify(c,apk,0);
+   PackageInstaller.SessionParams options=new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+   options.setAppPackageName(c.getPackageName());
+   options.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+   sessionId=installer.createSession(options);
+   try(PackageInstaller.Session session=installer.openSession(sessionId)){
+    try(InputStream input=new FileInputStream(apk);OutputStream out=session.openWrite("base.apk",0,apk.length())){
+     byte[] bytes=new byte[8192];int count;
+     while((count=input.read(bytes))!=-1)out.write(bytes,0,count);
+     session.fsync(out);
+    }
+    PendingIntent callback=PendingIntent.getBroadcast(c,sessionId,new Intent(c,Result.class),
+      PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_MUTABLE);
+    session.commit(callback.getIntentSender());
+   }
+   return true;
+  }catch(Exception e){
+   if(sessionId>=0)try{installer.abandonSession(sessionId);}catch(RuntimeException ignored){}
+   return false;
+  }
+ }
+ public static class Result extends BroadcastReceiver {
+  @Override public void onReceive(Context c,Intent intent){
+   int status=intent.getIntExtra(PackageInstaller.EXTRA_STATUS,PackageInstaller.STATUS_FAILURE);
+   NotificationManager n=c.getSystemService(NotificationManager.class);
+   if(status==PackageInstaller.STATUS_SUCCESS){n.cancel(ID+1);return;}
+   if(status==PackageInstaller.STATUS_PENDING_USER_ACTION){
+    int id=intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1);
+    if(id>=0)try{c.getPackageManager().getPackageInstaller().abandonSession(id);}catch(RuntimeException ignored){}
+   }
+   readyNotice(c);
+  }
+ }
+ static class Download {
+ final Context context;
+ final Network network;
+ final boolean automatic;
+ volatile boolean cancelled;
+ String stage="Проверка";
+ Download(Context context,Network network,boolean automatic){
+  this.context=context;this.network=network;this.automatic=automatic;
+ }
+ String digest(MessageDigest sha){
+  StringBuilder value=new StringBuilder("sha256:");
+  for(byte b:sha.digest())value.append(String.format("%02x",b&255));
+  return value.toString();
+ }
+ void checkNetwork()throws IOException{
+  if(!automatic)return;
+  if(cancelled||network==null||!autoEnabled(context))throw new IOException();
+  NetworkCapabilities caps=context.getSystemService(ConnectivityManager.class).getNetworkCapabilities(network);
+  if(caps==null||!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+     ||!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))throw new IOException();
+ }
+ InputStream open(String url)throws Exception{
+  checkNetwork();
+  URL target=new URL(url);
+  HttpURLConnection h=(HttpURLConnection)(automatic?network.openConnection(target):target.openConnection());
+  h.setRequestProperty("User-Agent","DrivePlayer-Android");
+  h.setConnectTimeout(12000);h.setReadTimeout(20000);h.setUseCaches(false);
+  int code=h.getResponseCode();
+  if(code!=200)throw new Failure("GitHub HTTP "+code);
+  if(!"https".equals(h.getURL().getProtocol()))throw new Failure("Требуется HTTPS");
+  return h.getInputStream();
+ }
  JSONArray assets(String url)throws Exception{
   ByteArrayOutputStream data=new ByteArrayOutputStream();
   byte[] buffer=new byte[8192];int n;
@@ -149,6 +272,10 @@ public class Update extends Service {
   return new JSONObject(data.toString("UTF-8")).getJSONArray("assets");
  }
  boolean fetch()throws Exception{
+  synchronized(Download.class){return fetchLocked();}
+ }
+ boolean fetchLocked()throws Exception{
+  checkNetwork();
   JSONArray assets;
   try{assets=assets("https://api.github.com/repos/"+REPO+"/releases/latest");}
   catch(Exception primary){
@@ -161,11 +288,22 @@ public class Update extends Service {
    String name=a.getString("name");
    if(!name.matches("DrivePlayer-[0-9]+[.]apk"))continue;
    long version=Long.parseLong(name.substring(12,name.length()-4));
-   if(version<=current(this).getLongVersionCode())return false;
+   if(version<=current(context).getLongVersionCode())return false;
    int size=a.getInt("size");
    String url=a.getString("browser_download_url");
    if(size<=0||size>16000000||!url.startsWith("https://github.com/"+REPO+"/releases/download/"))throw new IOException();
-   File temp=new File(getFilesDir(),"pending.apk");
+   if(file(context).length()==size){
+    try{
+     verify(context,file(context),version);
+     MessageDigest cached=MessageDigest.getInstance("SHA-256");
+     try(InputStream stream=new FileInputStream(file(context))){
+      byte[] bytes=new byte[8192];int count;
+      while((count=stream.read(bytes))!=-1)cached.update(bytes,0,count);
+     }
+     if(digest(cached).equals(a.getString("digest")))return true;
+    }catch(Exception ignored){}
+   }
+   File temp=new File(context.getFilesDir(),"pending.apk");
    MessageDigest sha=MessageDigest.getInstance("SHA-256");
    try{
     int total=0,n;byte[] buffer=new byte[8192];
@@ -176,19 +314,22 @@ public class Update extends Service {
       out.write(buffer,0,n);sha.update(buffer,0,n);progress(total*100/size);
      }
     }
-    StringBuilder digest=new StringBuilder("sha256:");
-    for(byte b:sha.digest())digest.append(String.format("%02x",b&255));
+
     stage="Проверка APK";
-    if(total!=size||!digest.toString().equals(a.getString("digest")))throw new Failure("Не совпадает SHA-256 или размер");
-    verify(this,temp,version);
-    if(!temp.renameTo(file(this)))throw new Failure("Не удалось сохранить APK");
+    if(total!=size||!digest(sha).equals(a.getString("digest")))throw new Failure("Не совпадает SHA-256 или размер");
+    checkNetwork();verify(context,temp,version);
+    if(!temp.renameTo(file(context)))throw new Failure("Не удалось сохранить APK");
     return true;
    }finally{temp.delete();}
   }
   throw new IOException();
  }
  void progress(int percent){
-  manager.notify(ID,note("Загрузка обновления · "+percent+"%").setOngoing(true).setProgress(100,percent,false).build());
+  if(cancelled)return;
+  context.getSystemService(NotificationManager.class).notify(automatic?ID+2:ID,
+    new Notification.Builder(context,CHANNEL).setContentTitle("Автоплеер").setOnlyAlertOnce(true)
+    .setSmallIcon(android.R.drawable.stat_sys_download).setContentText("Загрузка обновления · "+percent+"%").setOngoing(true).setProgress(100,percent,false).build());
+ }
  }
  public static class Install extends Activity {
   boolean asked;

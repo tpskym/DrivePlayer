@@ -275,6 +275,13 @@ public class Player extends Activity {
  }
  protected void onCreate(Bundle b){
   super.onCreate(b);
+  if(!Update.schedule(this))Update.toast(this,"Android не принял расписание обновлений");
+  SharedPreferences controls=getSharedPreferences("controls",0);
+  if(Build.VERSION.SDK_INT>=33&&Update.autoEnabled(this)&&!controls.getBoolean("askedUpdates",false)
+    &&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0){
+   controls.edit().putBoolean("askedUpdates",true).apply();
+   requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},8);
+  }
   fullscreen=getSharedPreferences("controls",0).getBoolean("fullscreen",true);applyScreen(getWindow());
   method=getSharedPreferences("controls",0).getInt("method",1);
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
@@ -664,7 +671,7 @@ public class Player extends Activity {
   info.setPadding(dp(16),dp(10),dp(16),dp(10));
   info.setText("Общая папка — "+(engine.root==null?"не выбрана":DocumentsContract.getTreeDocumentId(engine.root)));
   box.addView(info);
-  for(int i=0;i<8;i++){
+  for(int i=0;i<9;i++){
    LinearLayout line=new LinearLayout(this);box.addView(line,new LinearLayout.LayoutParams(-1,dp(66)));
    if(i==0)label(line,"Выбрать общую папку",1,22,v->{d.dismiss();pick();});
    else if(i==1)label(line,fullscreen?"Полный экран · Вкл":"Полный экран · Выкл",1,22,v->{
@@ -675,8 +682,19 @@ public class Player extends Activity {
    else if(i==2)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==3)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==4)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else if(i==5)label(line,"Обновить · v1.21",1,22,v->{d.dismiss();update();});
-   else if(i==6)label(line,HomeReturn.enabled(this)?"Возврат после сна · Вкл":"Возврат после сна · Выкл",1,21,v->{
+   else if(i==5)label(line,"Обновить · v1.22",1,22,v->{d.dismiss();update();});
+   else if(i==6)label(line,Update.autoEnabled(this)?"Автообновление по Wi-Fi · Вкл":"Автообновление по Wi-Fi · Выкл",1,21,v->{
+    boolean enable=!Update.autoEnabled(this);
+    getSharedPreferences("controls",0).edit().putBoolean("wifiUpdates",enable).apply();
+    d.dismiss();
+    if(!Update.schedule(this)){
+     feedback("Android не принял расписание обновлений");return;
+    }
+    if(enable&&Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)
+     requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},8);
+    feedback(enable?"Автообновление по Wi-Fi включено":"Автообновление выключено");
+   });
+   else if(i==7)label(line,HomeReturn.enabled(this)?"Возврат после сна · Вкл":"Возврат после сна · Выкл",1,21,v->{
     boolean enable=!HomeReturn.enabled(this);
     getSharedPreferences("controls",0).edit().putBoolean("wakeHome",enable).apply();
     d.dismiss();feedback(enable?"Возврат после сна для лаунчера включён":"Возврат после сна выключен");
