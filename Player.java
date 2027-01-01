@@ -16,7 +16,8 @@ import static android.provider.DocumentsContract.Document.*;
 public class Player extends Activity {
  static final int BG=0xff0d141d, PANEL=0xff1e2d3e, GREEN=0xff68e5c0;
  Handler ui=new Handler(Looper.getMainLooper());
- TextView title,folder,time,play;
+ TextView title,folder,play;
+ TrackProgress progress;
  Playback engine;
  Uri pending;
  MediaPlayer lastSeekPlayer;
@@ -56,7 +57,7 @@ public class Player extends Activity {
    folder.setText(engine.directory);title.setText(engine.name);
   }
   play.setContentDescription(engine.want?"Пауза":"Воспроизвести");play.invalidate();
-  clock(engine.position);
+  progress.update(engine.position,engine.duration);
  }
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  LinearLayout row(LinearLayout parent,float weight){
@@ -303,9 +304,8 @@ public class Player extends Activity {
   title.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
   fixed(symbol(r,3,"Вперёд на 10 секунд",1,v->skip(1)),76,0);
   title.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
-  time=label(row(main,.46f),"0:00  /  0:00",1,23,null);time.setTextColor(0xffadc1d4);
-  time.setFontFeatureSettings("tnum");time.setIncludeFontPadding(false);
-  ((LinearLayout.LayoutParams)time.getLayoutParams()).setMargins(0,0,0,0);
+  progress=new TrackProgress();
+  row(main,.46f).addView(progress,new LinearLayout.LayoutParams(-1,-1));
   transportRow=r=row(main,2.01f);
   int inset=Math.min(dp(48),getResources().getDisplayMetrics().widthPixels/16);
   r.setPadding(inset,0,inset,0);
@@ -675,7 +675,7 @@ public class Player extends Activity {
    else if(i==2)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==3)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==4)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else if(i==5)label(line,"Обновить · v1.20",1,22,v->{d.dismiss();update();});
+   else if(i==5)label(line,"Обновить · v1.21",1,22,v->{d.dismiss();update();});
    else if(i==6)label(line,HomeReturn.enabled(this)?"Возврат после сна · Вкл":"Возврат после сна · Выкл",1,21,v->{
     boolean enable=!HomeReturn.enabled(this);
     getSharedPreferences("controls",0).edit().putBoolean("wakeHome",enable).apply();
@@ -772,17 +772,30 @@ public class Player extends Activity {
   if(engine==null)pending=u;else select(u);
  }
  void select(Uri u){engine.scan(u,u.toString().equals(engine.prefs.getString("root","")));}
- String fmt(int n){return n/60000+":"+(n/1000%60<10?"0":"")+n/1000%60;}
- void clock(int n){
-  String elapsed=fmt(n);
-  android.text.SpannableString stamp=new android.text.SpannableString(elapsed+"  /  "+fmt(engine.duration));
-  stamp.setSpan(new android.text.style.ForegroundColorSpan(GREEN),0,elapsed.length(),0);
-  time.setText(stamp);
+ final class TrackProgress extends View {
+  final android.graphics.Paint ink=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+  float fraction;
+  TrackProgress(){super(Player.this);setClickable(false);setFocusable(false);}
+  void update(int position,int duration){
+   float next=duration<=0?0f:Math.max(0f,Math.min(1f,(float)position/duration));
+   if(next==fraction)return;
+   fraction=next;invalidate();
+  }
+  @Override protected void onDraw(android.graphics.Canvas canvas){
+   float left=dp(12),right=getWidth()-left,mid=getHeight()/2f;
+   float radius=Math.min(dp(4),mid);
+   ink.setColor(0xff304459);
+   canvas.drawRoundRect(left,mid-radius,right,mid+radius,radius,radius,ink);
+   if(fraction>0){
+    ink.setColor(GREEN);
+    canvas.drawRoundRect(left,mid-radius,left+(right-left)*fraction,mid+radius,radius,radius,ink);
+   }
+  }
  }
  Runnable tick=new Runnable(){
   public void run(){
    if(engine!=null&&engine.ready){
-    int n=engine.mp.getCurrentPosition();clock(n);
+    progress.update(engine.mp.getCurrentPosition(),engine.duration);
    }
    ui.postDelayed(this,1000);
   }
