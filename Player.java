@@ -52,31 +52,37 @@ public class Player extends Activity {
    android.text.SpannableString track=new android.text.SpannableString(prefix+engine.name);
    track.setSpan(new android.text.style.ForegroundColorSpan(GREEN),0,prefix.length(),0);
    track.setSpan(new android.text.style.RelativeSizeSpan(.72f),0,prefix.length(),0);
+   title.setMaxLines(engine.name.length()<=16?2:fit.lines);
    title.setText(track);
   }else{
-   folder.setText(engine.directory);title.setText(engine.name);
+   folder.setText(engine.directory);title.setMaxLines(fit.lines);title.setText(engine.name);
   }
   play.setContentDescription(engine.want?"Пауза":"Воспроизвести");play.invalidate();
   progress.update(engine.position,engine.duration);
  }
  int sizePercent=100;
- float scale(){return sizePercent/100f;}
+ ControlSize fit;
+ float scale(){return ControlSize.clamp(.92f,fit.text,1.3f);}
+ int unit(int n){return Math.round(n*fit.unit*getResources().getDisplayMetrics().density);}
+ void type(TextView view,int nominal){
+  view.setAutoSizeTextTypeUniformWithConfiguration(fit.minFont(nominal),fit.font(nominal),1,2);
+ }
  int dp(int n){return Math.round(n*scale()*getResources().getDisplayMetrics().density);}
- int gap(int normal,int big){return Math.round(ControlSize.spacing(sizePercent,normal,big)*getResources().getDisplayMetrics().density);}
+ int gap(int normal,int big){return Math.round(fit.spacing(normal,big)*getResources().getDisplayMetrics().density);}
  int baseDp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
  void applySize(int value){
   if(value==sizePercent)return;
-  getSharedPreferences("controls",0).edit().putInt("uiSize",value).apply();
+  getSharedPreferences("controls",0).edit().putInt("layout127",value).apply();
   sizePercent=value;
   ui.removeCallbacks(restoreNightLabel);
   buildScreen();restoreNightLabel.run();showShade();render();
  }
  void chooseSize(){
-  final int[] sizes={40,60,80,100,115,130};
+  final int[] sizes=ControlSize.levels;
   LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setBackgroundColor(BG);
   box.setPadding(baseDp(12),baseDp(8),baseDp(12),baseDp(8));
   TextView number=new TextView(this);number.setGravity(Gravity.CENTER);
-  number.setTextSize(27);number.setTextColor(GREEN);box.addView(number,-1,baseDp(44));
+  number.setAutoSizeTextTypeUniformWithConfiguration(16,25,1,2);number.setTextColor(GREEN);box.addView(number,-1,baseDp(44));
   SeekBar slider=new SeekBar(this,null,android.R.attr.seekBarStyle);
   slider.setMax(sizes.length-1);slider.setKeyProgressIncrement(1);
   slider.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN));
@@ -90,7 +96,7 @@ public class Player extends Activity {
   for(int i=0;i<sizes.length;i++){
    final int pos=i;
    TextView mark=marks[i]=new TextView(this);
-   mark.setGravity(Gravity.CENTER);mark.setText(sizes[i]+"%");mark.setSingleLine(true);
+   mark.setGravity(Gravity.CENTER);mark.setText(""+(i+1));mark.setSingleLine(true);
    mark.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,2);
    mark.setOnClickListener(v->slider.setProgress(pos));
    ticks.addView(mark,new LinearLayout.LayoutParams(0,-1,1));
@@ -103,15 +109,15 @@ public class Player extends Activity {
    public void onStartTrackingTouch(SeekBar s){}
    public void onStopTrackingTouch(SeekBar s){}
    public void onProgressChanged(SeekBar s,int i,boolean user){
-    number.setText(sizes[i]+"%");s.setContentDescription("Размер интерфейса "+sizes[i]+"%");
+    number.setText(ControlSize.names[i]);s.setContentDescription("Размер интерфейса "+ControlSize.names[i]);
     for(int k=0;k<marks.length;k++)marks[k].setTextColor(k==i?GREEN:0xffc7d6e5);
    }
   });
   int current=Arrays.binarySearch(sizes,sizePercent);
-  slider.setProgress(1);slider.setProgress(current<0?3:current);
+  slider.setProgress(1);slider.setProgress(current<0?2:current);
   ScrollView scroll=new ScrollView(this);scroll.addView(box);
   AlertDialog d=new AlertDialog.Builder(this).setTitle("Размер интерфейса").setView(scroll)
-    .setNeutralButton("100%",(dialog,i)->applySize(100))
+    .setNeutralButton("Стандарт",(dialog,i)->applySize(100))
     .setNegativeButton("Отмена",null)
     .setPositiveButton("Применить",(dialog,i)->applySize(sizes[slider.getProgress()])).create();
   showPanel(d);
@@ -165,10 +171,10 @@ public class Player extends Activity {
    if(kind==0){
     float radius=Math.min(b.width(),b.height())*.49f;
     ink.setColor(BG);c.drawCircle(b.exactCenterX(),b.exactCenterY(),radius,ink);
-    ink.setColor(GREEN);c.drawCircle(b.exactCenterX(),b.exactCenterY(),radius*ControlSize.playFill(sizePercent),ink);
+    ink.setColor(GREEN);c.drawCircle(b.exactCenterX(),b.exactCenterY(),radius*fit.playFill(),ink);
     ink.setColor(BG);
    }
-   float scale=Math.min(dp(kind==0?66:kind==5?50:kind==2||kind==4?36:Math.abs(kind)==3?44:52),Math.min(b.width(),b.height())*(kind==0?.48f:.91f))/48f;
+   float scale=Math.min(unit(kind==0?66:kind==5?50:kind==2||kind==4?36:Math.abs(kind)==3?44:52),Math.min(b.width(),b.height())*(kind==0?.48f:.91f))/48f;
    c.save();c.translate(b.exactCenterX(),b.exactCenterY());c.scale(kind==-1||kind==-8?-scale:scale,scale);
    if(kind==4){
     for(int j=0;j<8;j++){c.drawRoundRect(-3,-20,3,-12,1,1,ink);c.rotate(45);}
@@ -239,7 +245,7 @@ public class Player extends Activity {
   if(transportRow.getGlobalVisibleRect(bounds)&&bounds.contains((int)event.getX(),(int)event.getY())){
    float x=event.getX()-bounds.exactCenterX(),y=event.getY()-bounds.exactCenterY();
    int target=Gestures.transport(x,y,bounds.width()/2f-gap(4,2),bounds.height()/2f-gap(13,4),
-     Math.min(play.getWidth(),play.getHeight())*.49f*ControlSize.playFill(sizePercent));
+     Math.min(play.getWidth(),play.getHeight())*.49f*fit.playFill());
    if(target==Gestures.PLAY)return play;
    if(target==Gestures.PREVIOUS)return previousTrack;
    if(target==Gestures.NEXT)return nextTrack;
@@ -278,8 +284,8 @@ public class Player extends Activity {
  TextView backFolder,forwardFolder;
  TextView fixed(TextView v,int width,int height){
   LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)v.getLayoutParams();
-  lp.width=dp(width);lp.weight=0;lp.gravity=Gravity.CENTER_VERTICAL;
-  if(height>0)lp.height=dp(height);
+  lp.width=baseDp(width);lp.weight=0;lp.gravity=Gravity.CENTER_VERTICAL;
+  if(height>0)lp.height=baseDp(height);
   v.setLayoutParams(lp);return v;
  }
  Icon small(int kind,int color,int size){
@@ -287,12 +293,12 @@ public class Player extends Activity {
  }
  TextView destination(LinearLayout row,int direction){
   TextView v=control(row,"",1,23,0xff142335,x->engine.jump(direction));
-  v.setSingleLine(false);v.setMaxLines(2);v.setHorizontallyScrolling(false);
+  type(v,23);v.setSingleLine(false);v.setMaxLines(fit.lines);v.setIncludeFontPadding(false);v.setHorizontallyScrolling(false);
   v.setEllipsize(android.text.TextUtils.TruncateAt.END);
   v.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
-  v.setPadding(dp(9),dp(3),dp(9),dp(3));
+  int pad=fit.split?baseDp(3):unit(9);v.setPadding(pad,dp(3),pad,dp(3));
   v.setCompoundDrawablePadding(dp(4));
-  Icon arrow=small(direction*8,GREEN,25);
+  Icon arrow=small(direction*8,GREEN,fit.split?18:25);
   v.setCompoundDrawables(direction<0?arrow:null,null,direction>0?arrow:null,null);
   GradientDrawable shape=(GradientDrawable)v.getBackground();
   shape.setStroke(dp(1),0xff2b4157);
@@ -341,54 +347,65 @@ public class Player extends Activity {
   fullscreen=getSharedPreferences("controls",0).getBoolean("fullscreen",true);applyScreen(getWindow());
   method=getSharedPreferences("controls",0).getInt("method",1);
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
-  sizePercent=controls.getInt("uiSize",100);
+  sizePercent=controls.getInt("layout127",ControlSize.migrate(controls.getInt("uiSize",100)));
   buildScreen();
   bindService(new Intent(this,Playback.class),connection,BIND_AUTO_CREATE);
  }
  void buildScreen(){
+  android.util.DisplayMetrics metrics=getResources().getDisplayMetrics();
+  View content=findViewById(android.R.id.content);
+  int width=content!=null&&content.getWidth()>0?content.getWidth():metrics.widthPixels;
+  int height=content!=null&&content.getHeight()>0?content.getHeight():metrics.heightPixels;
+  fit=new ControlSize(Math.round(width/metrics.density),Math.round(height/metrics.density),sizePercent);
   mainButtons.clear();pendingTap=null;
   LinearLayout main=new LinearLayout(this);main.setOrientation(1);main.setBackgroundColor(BG);
   main.setPadding(gap(10,3),gap(3,1),gap(10,3),gap(6,2));setContentView(main);
+  main.addOnLayoutChangeListener((view,l,t,right,b,ol,ot,or,ob)->{
+   if(right-l>0&&b-t>0&&(right-l!=width||b-t!=height))view.post(()->{
+    if(view.isAttachedToWindow()&&!isFinishing()&&drawer==null){
+     buildScreen();restoreNightLabel.run();showShade();render();
+    }
+   });
+  });
   LinearLayout r=row(main,1);
   folder=label(r,"Автоплеер",1.48f,23,null);
   folder.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);folder.setPadding(dp(5),0,0,0);
-  folder.setSingleLine(false);folder.setMaxLines(2);folder.setHorizontallyScrolling(false);
+  folder.setSingleLine(false);folder.setMaxLines(fit.lines==4?3:2);folder.setHorizontallyScrolling(false);
   folder.setIncludeFontPadding(false);folder.setEllipsize(android.text.TextUtils.TruncateAt.END);
   folder.setCompoundDrawables(small(6,GREEN,32),null,null,null);folder.setCompoundDrawablePadding(dp(8));
-  int width=getResources().getDisplayMetrics().widthPixels;
-  boolean split=width<gap(520,520);
-  float space=ControlSize.spacer(sizePercent,split);
-  if(split)r=row(main,.82f);
-  boolean compact=width<dp(390)||(!split&&width<dp(500));
-  int button=compact?Math.max(28,Math.min(50,(int)(width/(5.8f*dp(100)/100f)))):64;
-  int seekWidth=compact?button:76;
+  type(folder,23);
+  float space=fit.spacer();
+  if(fit.split)r=row(main,.82f);
+  int button=fit.button,seekWidth=fit.seek;
   TextView pick=control(r,"Выбрать папку",1.12f,21,PANEL,v->showFolders());
-  if(compact){
+  pick.setSingleLine(false);pick.setMaxLines(2);pick.setHorizontallyScrolling(false);
+  pick.setIncludeFontPadding(false);type(pick,21);
+  if(fit.compact){
    pick.setText("");pick.setContentDescription("Выбрать папку");
    ((PlayerLabel)pick).showIcon(new Icon(6,GREEN));
-  }else if(width>=dp(740)){
+  }else if(fit.showFolderIcon){
    pick.setPadding(dp(12),0,dp(8),0);pick.setCompoundDrawables(small(6,GREEN,32),null,null,null);
   }
   shuffle=fixed(symbol(r,9,"Перемешать треки в папке",1,v->{
    engine.toggleShuffle();
    feedback(engine.shuffled?(engine.scope.limit(engine.group)-engine.scope.first(engine.group)>1?"Вперемешку со всеми подпапками":"Вперемешку внутри папки"):"По порядку");
-  }),Math.min(button,58),0);
+  }),Math.min(button,Math.max(48,fit.px(58))),0);
   fixed(symbol(r,4,"Настройки",1,v->settings()),button,0);
   fixed(symbol(r,2,"Приложения",1,v->showApps()),button,0);
   if(space>0)row(main,space);
   r=row(main,1.12f);
   fixed(symbol(r,-3,"Назад на 10 секунд",1,v->skip(-1)),seekWidth,0);
   title=label(r,"Укажите общую папку в настройках",1,34,null);
-  title.setSingleLine(false);title.setMaxLines(2);title.setHorizontallyScrolling(false);
+  title.setSingleLine(false);title.setMaxLines(fit.lines);type(title,34);title.setHorizontallyScrolling(false);
   title.setIncludeFontPadding(false);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
   title.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
   fixed(symbol(r,3,"Вперёд на 10 секунд",1,v->skip(1)),seekWidth,0);
   title.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
   progress=new TrackProgress();
-  row(main,ControlSize.progressWeight(sizePercent)).addView(progress,new LinearLayout.LayoutParams(-1,-1));
+  row(main,fit.progressWeight()).addView(progress,new LinearLayout.LayoutParams(-1,-1));
   if(space>0)row(main,space);
-  transportRow=r=row(main,ControlSize.transportWeight(sizePercent));
-  int inset=Math.min(dp(48),getResources().getDisplayMetrics().widthPixels/16);
+  transportRow=r=row(main,fit.transportWeight());
+  int inset=Math.min(unit(48),width/16);
   r.setPadding(inset,0,inset,0);
   GradientDrawable strip=new GradientDrawable();strip.setColor(0xff142335);strip.setCornerRadius(dp(512));
   r.setBackground(new android.graphics.drawable.InsetDrawable(strip,gap(4,2),gap(13,4),gap(4,2),gap(13,4)));
@@ -396,7 +413,7 @@ public class Player extends Activity {
   play=symbol(r,0,"Воспроизвести",1.15f,v->{if(engine.root==null&&engine.songs.isEmpty())settings();else engine.toggle();});
   nextTrack=symbol(r,1,"Следующий трек",1,v->engine.step(1));
   r.addOnLayoutChangeListener((panel,x,y,end,bottom,ox,oy,oe,ob)->{
-   int diameter=Math.min(bottom-y,Math.round((end-x)*ControlSize.diameterFraction(sizePercent)));
+   int diameter=Math.min(bottom-y,Math.round((end-x)*fit.diameterFraction()));
    LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)play.getLayoutParams();
    if(lp.width!=diameter&&diameter>0){
     lp.width=diameter;lp.weight=0;play.setLayoutParams(lp);
@@ -406,9 +423,9 @@ public class Player extends Activity {
   if(space>0)row(main,space);
   r=row(main,1.42f);
   backFolder=destination(r,-1);
-  night=fixed(symbol(r,5,"Ночной режим",1,v->toggleNight()),76,76);
+  night=fixed(symbol(r,5,"Ночной режим",1,v->toggleNight()),fit.moon,fit.moon);
   r.addOnLayoutChangeListener((rowView,l,t,rightEdge,lower,ol,ot,or,ob)->{
-   int diameter=Math.min(dp(76),lower-t-2*gap(4,2));
+   int diameter=Math.min(baseDp(fit.moon),lower-t-2*gap(4,2));
    LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)night.getLayoutParams();
    if(diameter>0&&lp.height!=diameter){
     lp.width=lp.height=diameter;night.setLayoutParams(lp);
@@ -759,7 +776,7 @@ public class Player extends Activity {
   info.setText("Общая папка — "+(engine.root==null?"не выбрана":DocumentsContract.getTreeDocumentId(engine.root)));
   box.addView(info);
   LinearLayout sizing=new LinearLayout(this);box.addView(sizing,-1,Math.max(baseDp(52),dp(62)));
-  label(sizing,"Размер интерфейса · "+sizePercent+"%",1,21,v->{d.dismiss();chooseSize();}).setAutoSizeTextTypeUniformWithConfiguration(13,21,1,2);
+  label(sizing,"Интерфейс · "+ControlSize.names[fit.level],1,21,v->{d.dismiss();chooseSize();}).setAutoSizeTextTypeUniformWithConfiguration(13,21,1,2);
   for(int i=0;i<9;i++){
    LinearLayout line=new LinearLayout(this);box.addView(line,new LinearLayout.LayoutParams(-1,dp(66)));
    if(i==0)label(line,"Выбрать общую папку",1,22,v->{d.dismiss();pick();});
@@ -771,7 +788,7 @@ public class Player extends Activity {
    else if(i==2)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==3)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==4)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else if(i==5)label(line,"Обновить · v1.26",1,22,v->{d.dismiss();update();});
+   else if(i==5)label(line,"Обновить · v1.27",1,22,v->{d.dismiss();update();});
    else if(i==6)label(line,Update.autoEnabled(this)?"Автообновление по Wi-Fi · Вкл":"Автообновление по Wi-Fi · Выкл",1,21,v->{
     boolean enable=!Update.autoEnabled(this);
     getSharedPreferences("controls",0).edit().putBoolean("wifiUpdates",enable).apply();

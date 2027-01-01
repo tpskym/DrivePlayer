@@ -1,24 +1,27 @@
 package local.drive.player;
 class SizeTest {
  public static void main(String[] args){
-  for(int[] screen:new int[][]{{800,480},{1024,600},{360,800},{640,360},{1280,720}}){
-   float oldPlay=0,oldFolder=0,oldStrip=0;
-   for(int percent:new int[]{40,60,80,100,115,130}){
-    float width=screen[0];
-    float height=screen[1];
-    float gap=Math.round(ControlSize.spacing(percent,4,2));
-    float inner=height-Math.round(ControlSize.spacing(percent,3,1))-Math.round(ControlSize.spacing(percent,6,2));
-    float rows=1+1.12f+ControlSize.progressWeight(percent)+ControlSize.transportWeight(percent)+1.42f;
-    boolean split=width<Math.round(520*Math.min(100,percent)/100f);
-    if(split)rows+=.82f;
-    rows+=3*ControlSize.spacer(percent,split);
-    float transport=inner*ControlSize.transportWeight(percent)/rows;
-    float circle=(Math.min(transport,(width-2*Math.round(ControlSize.spacing(percent,10,3)))*ControlSize.diameterFraction(percent))-2*gap)*.98f*ControlSize.playFill(percent);
-    float folder=inner*1.42f/rows-2*gap;
-    float strip=transport-2*Math.round(ControlSize.spacing(percent,13,4));
-    if(screen[0]==800)System.out.printf("%d%% play %.0f folder %.0f strip %.0f%n",percent,circle,folder,strip);
-    assert circle>oldPlay&&folder>oldFolder&&strip>oldStrip:screen[0]+" at "+percent;
-    oldPlay=circle;oldFolder=folder;oldStrip=strip;
+  int[][] screens={{800,480,160},{1024,600,160},{1280,720,240},{720,1600,320},{1080,2400,420},{1440,3200,560},{3200,1440,560},{1920,1200,240},{1600,2560,320},{800,480,240},{640,360,160},{1080,1920,540},{2560,1600,320}};
+  for(int[] s:screens){
+   float d=s[2]/160f;
+   int w=Math.round(s[0]/d),h=Math.round(s[1]/d);
+   float last=0;
+   for(int percent:ControlSize.levels){
+    ControlSize f=new ControlSize(w,h,percent);
+    int m=f.margin(),width=w-2*Math.round(f.spacing(10,3));
+    float inner=h-Math.round(f.spacing(3,1))-Math.round(f.spacing(6,2));
+    float row=inner/(3.54f+f.progressWeight()+f.transportWeight()+3*f.spacer()+(f.split?.82f:0));
+    float bar=row*f.transportWeight();
+    float play=(Math.min(bar,width*f.diameterFraction())-2*m)*.98f*f.playFill();
+    float moon=Math.min(f.moon,row*1.42f-2*m);
+    float title=width-2*f.seek-6*m;
+    float dest=(width-moon-6*m)/2;
+    int shuffle=Math.min(f.button,Math.max(48,f.px(58)));
+    float room=width-2*f.button-shuffle-(f.split?8:10)*m;
+    float pick=f.split?room:room*1.12f/2.6f;
+    assert play>last&&title>110&&dest>=85&&pick>=42&&row-2*m>34:s[0]+" "+percent+" "+play+" "+dest+" "+pick;
+    last=play;
+    System.out.println(s[0]+","+s[1]+","+s[2]+","+percent+","+w+","+h+","+width+","+m+","+row+","+bar+","+play+","+moon+","+title+","+dest+","+shuffle+","+pick+","+f.button+","+f.seek+","+f.font(34)+","+f.minFont(34)+","+f.font(23)+","+f.minFont(23)+","+f.lines+","+f.spacer()+","+f.progressWeight()+","+f.spacing(13,4)+","+f.compact+","+f.split+","+f.unit);
    }
   }
  }
