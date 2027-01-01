@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.drive.player" android:versionCode="19" android:versionName="1.18">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.drive.player" android:versionCode="20" android:versionName="1.19">
 <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="34"/>
 <uses-permission android:name="android.permission.INTERNET"/>
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -6,6 +6,7 @@
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
 <uses-permission android:name="android.permission.WAKE_LOCK"/>
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
 <queries>
  <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
@@ -13,6 +14,9 @@
 </queries>
 <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
 <application android:enableOnBackInvokedCallback="false" android:usesCleartextTraffic="false" android:label="Автоплеер" android:icon="@drawable/icon" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
+<receiver android:name=".HomeReturn" android:exported="false">
+ <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
+</receiver>
 <service android:name=".Playback" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
 <service android:name=".Update" android:exported="false" android:foregroundServiceType="dataSync"/>
 <activity android:name=".Update$Install" android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar"/>

@@ -22,15 +22,24 @@ public class Playback extends Service {
  MediaSession session;
  String name="Укажите общую папку в настройках",directory="Автоплеер";
  int duration;
- boolean foreground;
+ boolean foreground,restorePaused;
  Runnable redraw;
  void refresh(){if(redraw!=null)redraw.run();}
  public int onStartCommand(Intent intent,int flags,int id){
   String action=intent==null?null:intent.getAction();
+  if(intent==null&&mp==null){
+   if(root==null){stopSelf();return START_NOT_STICKY;}
+   restorePaused=redraw==null&&prefs.getBoolean("paused",false);
+   Notification restoring=new Notification.Builder(this,"music")
+    .setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("Автоплеер")
+    .setContentText("Восстановление очереди…").setOnlyAlertOnce(true).build();
+   startForeground(42,restoring);foreground=true;
+  }
+  if("stop".equals(action)){if(want)pause();interrupted=false;hide();return START_NOT_STICKY;}
   if("prev".equals(action))step(-1);
   if("next".equals(action))step(1);
   if("toggle".equals(action))toggle();
-  return START_NOT_STICKY;
+  return START_STICKY;
  }
  PendingIntent action(String key){
   return PendingIntent.getService(this,0,new Intent(this,Playback.class).setAction(key),PendingIntent.FLAG_IMMUTABLE);
@@ -54,6 +63,7 @@ public class Playback extends Service {
     .addAction(android.R.drawable.ic_media_previous,"Назад",action("prev"))
     .addAction(want?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,want?"Пауза":"Играть",action("toggle"))
     .addAction(android.R.drawable.ic_media_next,"Далее",action("next"))
+    .addAction(android.R.drawable.ic_menu_close_clear_cancel,"Остановить",action("stop"))
     .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2)).build();
   if(!foreground&&want){
    try{
@@ -65,7 +75,7 @@ public class Playback extends Service {
    }
   }
   else getSystemService(NotificationManager.class).notify(42,note);
-  if(!want&&!interrupted){stopForeground(STOP_FOREGROUND_DETACH);foreground=false;stopSelf();}
+  // Keep the session available on pause. MediaPlayer releases its wake lock when paused.
  }
  void hide(){
   audio.abandonAudioFocusRequest(focus);
@@ -100,9 +110,20 @@ public class Playback extends Service {
   ui.removeCallbacks(periodicSave);
   if(ready&&want)ui.postDelayed(periodicSave,SAVE_INTERVAL_MS);
  }
+ final Runnable returnToHome=()->HomeReturn.open(this);
  final BroadcastReceiver screenOff=new BroadcastReceiver(){
   public void onReceive(Context context,Intent intent){
-   if(Intent.ACTION_SCREEN_OFF.equals(intent.getAction()))checkpoint();
+   String action=intent.getAction();
+   if(Intent.ACTION_SCREEN_OFF.equals(action)||Intent.ACTION_SHUTDOWN.equals(action)){
+    ui.removeCallbacks(returnToHome);checkpoint();
+    prefs.edit().putLong("screenOffAt",SystemClock.elapsedRealtime()).apply();
+   }else if(Intent.ACTION_SCREEN_ON.equals(action)){
+    long off=prefs.getLong("screenOffAt",-1);
+    prefs.edit().remove("screenOffAt").apply();
+    if(off>=0&&SystemClock.elapsedRealtime()-off>=10*60_000L){
+     ui.removeCallbacks(returnToHome);ui.postDelayed(returnToHome,1800);
+    }
+   }
   }
  };
  public void onCreate(){
@@ -116,25 +137,29 @@ public class Playback extends Service {
    public void onSkipToPrevious(){step(-1);}
    public void onSkipToNext(){step(1);}
    public void onSeekTo(long n){seek((int)n);}
-   public void onStop(){if(want)toggle();hide();}
+   public void onStop(){if(want)toggle();interrupted=false;hide();}
   });
   prefs=getSharedPreferences("resume",0);
+  shuffled=prefs.getBoolean("shuffle",false);
   audio=getSystemService(AudioManager.class);
   focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setOnAudioFocusChangeListener(change->{
    if(change<0){boolean resume=want||interrupted;interrupted=change!=-1&&resume;pause();}
    else if(interrupted){interrupted=false;start();}
   }).build();
-  registerReceiver(screenOff,new IntentFilter(Intent.ACTION_SCREEN_OFF));
+  IntentFilter screens=new IntentFilter(Intent.ACTION_SCREEN_OFF);
+  screens.addAction(Intent.ACTION_SCREEN_ON);screens.addAction(Intent.ACTION_SHUTDOWN);
+  registerReceiver(screenOff,screens);
   String saved=prefs.getString("root",null);
   if(saved!=null)scan(Uri.parse(saved),true);
  }
  boolean single;
  void external(Uri uri){
   if("local.drive.player.update".equals(uri.getAuthority()))return;
+  clearHistory();
   for(int i=0;i<songs.size();i++){
-   if(uri.equals(songs.get(i).uri)){load(i,0);return;}
+   if(uri.equals(songs.get(i).uri)){order=shuffled&&!single?newOrder(i,true):null;load(i,0);return;}
   }
-  checkpoint();generation++;release();songs.clear();folders.clear();single=true;
+  checkpoint();generation++;release();songs.clear();folders.clear();single=true;order=null;
   String display=uri.getLastPathSegment();
   try(Cursor c=getContentResolver().query(uri,new String[]{"_display_name"},null,null,null)){
    if(c!=null&&c.moveToFirst()&&!c.isNull(0))display=c.getString(0);
@@ -152,8 +177,10 @@ public class Playback extends Service {
  }
  void scan(Uri u,boolean restore){scan(u,restore,restore?4:0);}
  void scan(Uri u,boolean restore,int retries){
+  clearHistory();lastFirst.clear();
   int token=++generation;
-  checkpoint();single=false;release();songs.clear();folders.clear();root=u;failed=0;interrupted=false;
+  if(!restore)restorePaused=false;
+  checkpoint();single=false;release();songs.clear();folders.clear();order=null;root=u;failed=0;interrupted=false;
   name="Поиск музыки…";directory="Автоплеер";position=duration=0;refresh();
   if(session.isActive())hide();
   worker.execute(()->{
@@ -192,12 +219,86 @@ public class Playback extends Service {
      if(i==0||!s.folder.equals(list.get(i-1).folder))folders.add(i);
      if(last.equals(s.uri.toString())){selected=i;offset=prefs.getInt("ms",0);}
     }
-    load(selected,offset);
+    restoreOrder(selected,last.equals(songs.get(selected).uri.toString()));
+    load(order==null?selected:order.current(),offset);
    });
   });
  }
- void step(int d){if(!songs.isEmpty()){failed=0;load(index+d,0);}}
- void jump(int d){if(!folders.isEmpty()){failed=0;load(folders.get(FolderTree.neighbor(group,d,folders.size())),0);}}
+ boolean shuffled;
+ final Random random=new Random();
+ FolderOrder order,previousOrder,forwardOrder;
+ final Map<Integer,Integer> lastFirst=new HashMap<>();
+ void clearHistory(){previousOrder=null;forwardOrder=null;}
+ FolderOrder fresh(int g){
+  int first=folders.get(g),end=endOf(g),n=end-first;
+  Integer old=lastFirst.get(g);
+  int anchor=-1;
+  if(n>1&&old!=null)anchor=first+Math.floorMod(old-first+1+random.nextInt(n-1),n);
+  FolderOrder result=new FolderOrder(first,end,random.nextLong(),anchor);
+  lastFirst.put(g,result.current());
+  return result;
+ }
+ int groupOf(int track){
+  int i=Collections.binarySearch(folders,track);
+  return i>=0?i:-i-2;
+ }
+ int endOf(int g){return g+1<folders.size()?folders.get(g+1):songs.size();}
+ FolderOrder newOrder(int track,boolean keep){
+  int g=groupOf(track);
+  return new FolderOrder(folders.get(g),endOf(g),random.nextLong(),keep?track:-1);
+ }
+ void toggleShuffle(){
+  clearHistory();shuffled=!shuffled;
+  order=shuffled&&!single&&mp!=null?newOrder(index,true):null;
+  prefs.edit().putBoolean("shuffle",shuffled).remove("orderSong").apply();
+  if(order!=null)lastFirst.put(group,order.tracks[0]);
+  if(ready)checkpoint();
+  refresh();
+ }
+ void restoreOrder(int track,boolean restored){
+  order=null;
+  if(!shuffled||single)return;
+  String key=songs.get(track).uri.toString();
+  if(restored&&key.equals(prefs.getString("orderSong",""))){
+   int g=groupOf(track),start=folders.get(g),end=endOf(g);
+   if(prefs.getInt("orderCount",0)==end-start){
+    int anchor=prefs.getInt("orderAnchor",-1);
+    order=new FolderOrder(start,end,prefs.getLong("orderSeed",0),anchor<0?-1:start+anchor);
+    order.cursor=order.find(track);
+   }
+  }
+  if(order==null)order=newOrder(track,restored);
+  lastFirst.put(groupOf(track),order.tracks[0]);
+ }
+ void chooseFolder(int first){
+  clearHistory();order=shuffled&&!single?fresh(groupOf(first)):null;
+  load(order==null?first:order.current(),0);
+ }
+ int advance(int direction){
+  if(!shuffled||single)return Math.floorMod(index+direction,songs.size());
+  if(order==null||order.current()!=index)order=newOrder(index,true);
+  if(direction>0&&order.last()){
+   previousOrder=order;
+   int target=FolderTree.neighbor(group,1,folders.size());
+   if(forwardOrder!=null&&forwardOrder.first==folders.get(target))order=forwardOrder;
+   else order=folders.size()==1?order.newRound(random):fresh(target);
+   forwardOrder=null;order.cursor=0;
+   return order.current();
+  }
+  if(direction<0&&order.cursor==0){
+   forwardOrder=order;
+   int target=FolderTree.neighbor(group,-1,folders.size());
+   if(previousOrder!=null&&previousOrder.first==folders.get(target))order=previousOrder;
+   else order=fresh(target);
+   previousOrder=null;order.cursor=order.tracks.length-1;
+   return order.current();
+  }
+  return order.advance(direction);
+ }
+ void step(int d){if(!songs.isEmpty())load(advance(d),0);}
+ void jump(int d){
+  if(!folders.isEmpty())chooseFolder(folders.get(FolderTree.neighbor(group,d,folders.size())));
+ }
  void release(){
   ui.removeCallbacks(periodicSave);ready=want=false;if(mp!=null){mp.release();mp=null;}
  }
@@ -207,9 +308,9 @@ public class Playback extends Service {
  int attemptId;
  void attempt(int i,int offset){
   attemptId++;
-  release();interrupted=false;want=true;position=offset;
+  release();interrupted=false;want=!restorePaused;restorePaused=false;position=offset;
   index=Math.floorMod(i,songs.size());Song s=songs.get(index);
-  int g=Collections.binarySearch(folders,index);group=g>=0?g:-g-2;
+  group=groupOf(index);
   String path=s.folder;
   directory=(group+1)+" / "+folders.size()+"   "+FolderTree.caption(path,rootName);
   name=s.name;duration=0;
@@ -243,7 +344,12 @@ public class Playback extends Service {
  void error(MediaPlayer p,String reason){
   if(mp!=p)return;
   release();
-  int next=Library.next(index,++failed,songs.size());
+  int next;
+  if(shuffled&&!single){
+   if(order==null)order=newOrder(index,true);
+   failed++;
+   next=failed>=songs.size()?-1:advance(1);
+  }else next=Library.next(index,++failed,songs.size());
   if(next<0){
    name=reason+" · "+songs.get(index).name;
    directory="Не удалось проиграть "+failed+" файлов";
@@ -270,9 +376,22 @@ public class Playback extends Service {
  }
  void save(){
   scheduleSave();
-  if(ready&&!single&&root!=null)prefs.edit().putString("root",root.toString()).putString("song",songs.get(index).uri.toString()).putInt("ms",position).apply();
+  if(!ready||single||root==null)return;
+  String key=songs.get(index).uri.toString();
+  SharedPreferences.Editor state=prefs.edit().putString("root",root.toString()).putString("song",key).putInt("ms",position);
+  state.putBoolean("paused",!want);
+  if(shuffled&&order!=null){
+   state.putString("orderSong",key).putLong("orderSeed",order.seed)
+    .putInt("orderCount",order.tracks.length)
+    .putInt("orderAnchor",order.anchor<0?-1:order.anchor-order.first);
+  }else state.remove("orderSong");
+  state.apply();
  }
  void checkpoint(){if(ready){position=mp.getCurrentPosition();save();}}
+ @Override public void onTaskRemoved(Intent intent){
+  checkpoint();
+  super.onTaskRemoved(intent);
+ }
  public void onDestroy(){
   unregisterReceiver(screenOff);generation++;worker.shutdownNow();redraw=null;
   checkpoint();release();ui.removeCallbacksAndMessages(null);audio.abandonAudioFocusRequest(focus);

@@ -40,6 +40,9 @@ public class Player extends Activity {
  };
  void render(){
   if(engine==null)return;
+  ((GradientDrawable)shuffle.getBackground()).setColor(engine.shuffled?GREEN:PANEL);
+  shuffle.setContentDescription(engine.shuffled?"Выключить перемешивание":"Перемешать треки в папке");
+  shuffle.invalidate();
   destinationName(backFolder,-1);destinationName(forwardFolder,1);
   if(engine.mp!=null&&!engine.folders.isEmpty()){
    folder.setText(FolderTree.caption(engine.songs.get(engine.index).folder,engine.rootName));
@@ -114,6 +117,17 @@ public class Player extends Activity {
     for(int j=0;j<8;j++){c.drawRoundRect(-3,-20,3,-12,1,1,ink);c.rotate(45);}
     ink.setStyle(android.graphics.Paint.Style.STROKE);ink.setStrokeWidth(9);
     c.drawCircle(0,0,11,ink);ink.setStyle(android.graphics.Paint.Style.FILL);
+   }else if(kind==9){
+    ink.setColor(engine!=null&&engine.shuffled?BG:0xffd5e6f4);
+    ink.setStyle(android.graphics.Paint.Style.STROKE);ink.setStrokeWidth(3.2f);
+    ink.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+    triangle.reset();triangle.moveTo(-17,11);triangle.cubicTo(1,11,-4,-11,15,-11);
+    triangle.moveTo(-17,-11);triangle.quadTo(-10,-11,-6,-6);
+    triangle.moveTo(5,6);triangle.quadTo(9,11,15,11);
+    for(int y=-11;y<=11;y+=22){
+     triangle.moveTo(11,y-5);triangle.lineTo(17,y);triangle.lineTo(11,y+5);
+    }
+    c.drawPath(triangle,ink);
    }else if(kind==5){
     ink.setColor(0xffc1d4ff);
     if(dim){
@@ -268,9 +282,13 @@ public class Player extends Activity {
   folder.setIncludeFontPadding(false);folder.setEllipsize(android.text.TextUtils.TruncateAt.END);
   folder.setCompoundDrawables(small(6,GREEN,32),null,null,null);folder.setCompoundDrawablePadding(dp(8));
   TextView pick=control(r,"Выбрать папку",1.12f,21,PANEL,v->showFolders());
-  if(getResources().getConfiguration().screenWidthDp>=650){
+  if(getResources().getConfiguration().screenWidthDp>=740){
    pick.setPadding(dp(12),0,dp(8),0);pick.setCompoundDrawables(small(6,GREEN,32),null,null,null);
   }
+  shuffle=fixed(symbol(r,9,"Перемешать треки в папке",1,v->{
+   engine.toggleShuffle();
+   feedback(engine.shuffled?"Вперемешку внутри папки":"По порядку");
+  }),58,0);
   fixed(symbol(r,4,"Настройки",1,v->settings()),64,0);
   fixed(symbol(r,2,"Приложения",1,v->showApps()),64,0);
   r=row(main,1.12f);
@@ -322,11 +340,7 @@ public class Player extends Activity {
   if(uri!=null&&"content".equals(uri.getScheme())&&intent.getType()!=null&&intent.getType().startsWith("audio/"))
    engine.external(uri);
  }
- boolean homeSelected(){
-  Intent home=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
-  android.content.pm.ResolveInfo info=getPackageManager().resolveActivity(home,android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
-  return info!=null&&info.activityInfo!=null&&getPackageName().equals(info.activityInfo.packageName);
- }
+ boolean homeSelected(){return HomeReturn.selected(this);}
  void chooseHome(){
   if(Build.VERSION.SDK_INT>=29){
    try{
@@ -346,7 +360,7 @@ public class Player extends Activity {
  LinearLayout drawer;
  float downX,downY,volumeY;
  boolean tracking,consumed,volumeGesture,tapCancelled;
- TextView night;
+ TextView night,shuffle;
  View shade;
  int nightShade;
  boolean shadeChanged;
@@ -638,7 +652,7 @@ public class Player extends Activity {
   info.setPadding(dp(16),dp(10),dp(16),dp(10));
   info.setText("Общая папка — "+(engine.root==null?"не выбрана":DocumentsContract.getTreeDocumentId(engine.root)));
   box.addView(info);
-  for(int i=0;i<7;i++){
+  for(int i=0;i<8;i++){
    LinearLayout line=new LinearLayout(this);box.addView(line,new LinearLayout.LayoutParams(-1,dp(66)));
    if(i==0)label(line,"Выбрать общую папку",1,22,v->{d.dismiss();pick();});
    else if(i==1)label(line,fullscreen?"Полный экран · Вкл":"Полный экран · Выкл",1,22,v->{
@@ -649,7 +663,12 @@ public class Player extends Activity {
    else if(i==2)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==3)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==4)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else if(i==5)label(line,"Обновить · v1.18",1,22,v->{d.dismiss();update();});
+   else if(i==5)label(line,"Обновить · v1.19",1,22,v->{d.dismiss();update();});
+   else if(i==6)label(line,HomeReturn.enabled(this)?"Возврат после сна · Вкл":"Возврат после сна · Выкл",1,21,v->{
+    boolean enable=!HomeReturn.enabled(this);
+    getSharedPreferences("controls",0).edit().putBoolean("wakeHome",enable).apply();
+    d.dismiss();feedback(enable?"Возврат после сна для лаунчера включён":"Возврат после сна выключен");
+   });
    else label(line,"Поделиться приложением · QR",1,21,v->{d.dismiss();sharePlayer();}).setTextColor(GREEN);
   }
   ScrollView scroll=new ScrollView(this);scroll.addView(box);d.setView(scroll);showPanel(d);
@@ -693,7 +712,7 @@ public class Player extends Activity {
     View.OnClickListener listen=v->{
      dialog.dismiss();
      if(engine!=null&&(engine.mp==null||engine.folders.get(engine.group)!=item.first))
-      engine.load(item.first,0);
+      engine.chooseFolder(item.first);
     };
     if(here){
      TextView t=label(line,item.first==engine.folders.get(engine.group)&&engine.mp!=null?
@@ -758,7 +777,9 @@ public class Player extends Activity {
  };
  boolean visible;
  void continuePlayback(){
-  if(visible&&engine!=null&&engine.mp!=null&&!engine.want&&!engine.interrupted)engine.start();
+  if(!visible||engine==null)return;
+  engine.restorePaused=false;
+  if(engine.mp!=null&&!engine.want&&!engine.interrupted)engine.start();
  }
  protected void onStart(){super.onStart();visible=true;continuePlayback();ui.post(tick);}
  protected void onPause(){saveShade();if(engine!=null)engine.checkpoint();super.onPause();}
