@@ -682,7 +682,7 @@ public class Player extends Activity {
    else if(i==2)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==3)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==4)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else if(i==5)label(line,"Обновить · v1.22",1,22,v->{d.dismiss();update();});
+   else if(i==5)label(line,"Обновить · v1.23",1,22,v->{d.dismiss();update();});
    else if(i==6)label(line,Update.autoEnabled(this)?"Автообновление по Wi-Fi · Вкл":"Автообновление по Wi-Fi · Выкл",1,21,v->{
     boolean enable=!Update.autoEnabled(this);
     getSharedPreferences("controls",0).edit().putBoolean("wifiUpdates",enable).apply();
@@ -706,7 +706,7 @@ public class Player extends Activity {
  void showFolders(){
   if(engine.single&&engine.root!=null){engine.scan(engine.root,true);return;}
   if(engine.folders.isEmpty()){settings();return;}
-  FolderTree root=new FolderTree("Общая папка",null),current=root;
+  FolderTree root=new FolderTree(engine.rootName,null),current=root;
   for(int i=0;i<engine.folders.size();i++){
    int first=engine.folders.get(i);
    FolderTree item=root.add(engine.songs.get(first).folder,first);
@@ -716,48 +716,68 @@ public class Player extends Activity {
   LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setBackgroundColor(BG);
   LinearLayout top=new LinearLayout(this);box.addView(top,new LinearLayout.LayoutParams(-1,dp(66)));
   ListView list=new ListView(this);box.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+  LinearLayout bottom=new LinearLayout(this);
+  box.addView(bottom,new LinearLayout.LayoutParams(-1,dp(74)));
   class Browser extends BaseAdapter {
    FolderTree level;
+   int count;
    ArrayList<FolderTree> items=new ArrayList<>();
+   Map<FolderTree,Integer> positions=new HashMap<>();
    TextView up=label(top,"↑ Вверх",1,22,v->back());
    TextView heading=label(top,"",2,23,null);
    TextView close=label(top,"Закрыть",1,22,v->dialog.dismiss());
+   TextView listen=label(bottom,"",1,23,v->playFolder());
    void back(){if(level.parent==null)dialog.dismiss();else open(level.parent);}
-   void open(FolderTree node){
-    level=node;items.clear();
-    if(node.first>=0)items.add(node);
-    items.addAll(node.children.values());
-    heading.setText(node.name);heading.setTextColor(GREEN);
-    up.setEnabled(node.parent!=null);up.setAlpha(node.parent==null?.35f:1f);
-    notifyDataSetChanged();list.setSelection(0);
+   void playFolder(){
+    if(engine==null||level.first<0)return;
+    dialog.dismiss();
+    if(engine.mp==null||engine.folders.get(engine.group)!=level.first)engine.chooseFolder(level.first);
+    else if(!engine.want)engine.toggle();
    }
-   public int getCount(){return items.size();}
-   public FolderTree getItem(int i){return items.get(i);}
+   void open(FolderTree node){
+    if(level!=null)positions.put(level,Math.max(0,list.getFirstVisiblePosition()));
+    level=node;items.clear();items.addAll(node.children.values());
+    count=node.first<0?0:engine.endOf(engine.groupOf(node.first))-node.first;
+    heading.setText(node.name);heading.setTextColor(GREEN);
+    heading.setSingleLine(false);heading.setMaxLines(2);heading.setHorizontallyScrolling(false);
+    up.setEnabled(node.parent!=null);up.setAlpha(node.parent==null?.35f:1f);
+    listen.setEnabled(count>0);
+    listen.setBackgroundTintList(android.content.res.ColorStateList.valueOf(count>0?GREEN:PANEL));
+    listen.setTextColor(count>0?BG:0xffc7d6e5);
+    listen.setSingleLine(false);listen.setMaxLines(2);listen.setHorizontallyScrolling(false);
+    listen.setPadding(dp(12),0,dp(12),0);
+    listen.setText(count>0?"▶  Слушать «"+node.name+"»":"Откройте папку с музыкой");
+    notifyDataSetChanged();list.setSelection(positions.getOrDefault(node,0));
+   }
+   public int getCount(){return items.size()+count;}
+   public Object getItem(int i){return i<items.size()?items.get(i):engine.songs.get(level.first+i-items.size());}
    public long getItemId(int i){return i;}
-   public View getView(int i,View unused,ViewGroup parent){
-    FolderTree item=getItem(i);
-    LinearLayout line=new LinearLayout(Player.this);
-    line.setLayoutParams(new AbsListView.LayoutParams(-1,dp(74)));
-    boolean here=item==level;
-    View.OnClickListener listen=v->{
-     dialog.dismiss();
-     if(engine!=null&&(engine.mp==null||engine.folders.get(engine.group)!=item.first))
-      engine.chooseFolder(item.first);
-    };
-    if(here){
-     TextView t=label(line,item.first==engine.folders.get(engine.group)&&engine.mp!=null?
-      "Текущий альбом · Вернуться":"▶  Слушать эту папку",1,22,listen);
-     t.setTextColor(GREEN);
+   public boolean areAllItemsEnabled(){return false;}
+   public boolean isEnabled(int i){return i<items.size();}
+   public View getView(int i,View recycled,ViewGroup parent){
+    boolean folderRow=isEnabled(i);
+    TextView t=recycled==null?new TextView(Player.this):(TextView)recycled;
+    t.setLayoutParams(new AbsListView.LayoutParams(-1,dp(folderRow?72:52)));
+    t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);t.setPadding(dp(18),0,dp(18),0);
+    t.setMaxLines(2);t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    t.setTextSize(folderRow?22:18);t.setCompoundDrawablePadding(dp(14));
+    t.setTextColor(folderRow?0xfff3f8ff:0xffb5c7d9);
+    t.setCompoundDrawables(folderRow?small(6,GREEN,34):null,null,folderRow?small(8,GREEN,28):null,null);
+    if(folderRow){
+     FolderTree child=items.get(i);t.setText(child.name);
+     t.setContentDescription("Открыть папку "+child.name);
     }else{
-     boolean leaf=item.children.isEmpty();
-     TextView t=label(line,(leaf?"▶   ":"›   ")+item.name,3,23,leaf?listen:v->open(item));
-     t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);t.setPadding(dp(18),0,dp(8),0);
-     if(!leaf&&item.first>=0)label(line,"▶ Слушать",1,21,listen).setTextColor(GREEN);
+     int n=i-items.size();
+     t.setText((n+1)+"   "+engine.songs.get(level.first+n).name);
+     t.setContentDescription(null);
     }
-    return line;
+    return t;
    }
   }
   Browser browser=new Browser();list.setAdapter(browser);
+  list.setOnItemClickListener((parent,v,i,id)->{
+   if(browser.isEnabled(i))browser.open(browser.items.get(i));
+  });
   browser.open(current.children.isEmpty()&&current.parent!=null?current.parent:current);
   dialog.setContentView(box);
   dialog.setOnKeyListener((d,key,event)->{
