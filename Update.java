@@ -83,7 +83,9 @@ public class Update extends Service {
      done.setContentIntent(download).setStyle(new Notification.BigTextStyle().bigText(msg+"\n"+LINK))
       .addAction(new Notification.Action.Builder(null,"Скачать APK",download).build());
     }else done.setTimeoutAfter(15000);
-    manager.notify(ID+1,done.build());toast(getApplicationContext(),msg);
+    manager.notify(ID+1,done.build());
+    if(ok)queuePrompt(this,manual.version,true);
+    else toast(getApplicationContext(),msg);
     running=false;stopSelf();
    });
   }).start();
@@ -155,7 +157,44 @@ public class Update extends Service {
    return scheduler.schedule(job)==JobScheduler.RESULT_SUCCESS;
   }catch(RuntimeException e){return false;}
  }
- static void readyNotice(Context c){
+ // Only a resumed, focused player can launch the installer. Keep the request
+ // across process death and consume it before leaving for Android settings.
+ static java.lang.ref.WeakReference<Activity> player=new java.lang.ref.WeakReference<>(null);
+ static SharedPreferences prompts(Context c){return c.getSharedPreferences("installPrompt",0);}
+ static void resumed(Activity a){
+  player=new java.lang.ref.WeakReference<>(a);
+  showPending();
+ }
+ static void paused(Activity a){if(player.get()==a)player.clear();}
+ static void queuePrompt(Context c,long version,boolean manual){
+  SharedPreferences p=prompts(c);
+  if(!InstallPrompt.queue(version,p.getLong("shown",0),manual))return;
+  p.edit().putLong("pending",version).apply();
+  showPending();
+ }
+ static void consumed(Context c,long version){
+  SharedPreferences p=prompts(c);
+  p.edit().remove("pending").putLong("shown",Math.max(version,p.getLong("shown",0))).apply();
+ }
+ static void showPending(){
+  Activity a=player.get();
+  if(a==null||a.isFinishing()||a.isDestroyed()||!a.hasWindowFocus())return;
+  SharedPreferences p=prompts(a);
+  long version=p.getLong("pending",0);
+  if(version==0)return;
+  try{
+   if(!InstallPrompt.available(version,current(a).getLongVersionCode(),file(a).isFile())){
+    p.edit().remove("pending").apply();return;
+   }
+   a.startActivity(new Intent(a,Install.class));
+   consumed(a,version);
+  }catch(Exception e){
+   p.edit().remove("pending").apply();
+   explain(a,"Установка · "+reason(e));
+  }
+ }
+ static void readyNotice(Context c,long version){
+  queuePrompt(c,version,false);
   NotificationManager n=c.getSystemService(NotificationManager.class);
   PendingIntent open=PendingIntent.getActivity(c,1,new Intent(c,Install.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
   n.notify(ID+1,new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download_done)
@@ -175,7 +214,9 @@ public class Update extends Service {
     boolean retry=false;
     try{
      if(download.fetch()&&!download.cancelled&&autoEnabled(this)){
-      if(!tryInstall(this))readyNotice(this);
+      if(!tryInstall(this,download.version))new Handler(getMainLooper()).post(()->{
+       if(!download.cancelled&&autoEnabled(this))readyNotice(this,download.version);
+      });
      }
     }catch(Exception e){retry=true;}
     final boolean later=retry;
@@ -193,12 +234,12 @@ public class Update extends Service {
    return autoEnabled(this);
   }
  }
- static boolean tryInstall(Context c){
+ static boolean tryInstall(Context c,long version){
   if(Build.VERSION.SDK_INT<31||!c.getPackageManager().canRequestPackageInstalls())return false;
   PackageInstaller installer=c.getPackageManager().getPackageInstaller();
   int sessionId=-1;
   try{
-   File apk=file(c);verify(c,apk,0);
+   File apk=file(c);verify(c,apk,version);
    PackageInstaller.SessionParams options=new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
    options.setAppPackageName(c.getPackageName());
    options.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
@@ -209,7 +250,7 @@ public class Update extends Service {
      while((count=input.read(bytes))!=-1)out.write(bytes,0,count);
      session.fsync(out);
     }
-    PendingIntent callback=PendingIntent.getBroadcast(c,sessionId,new Intent(c,Result.class),
+    PendingIntent callback=PendingIntent.getBroadcast(c,sessionId,new Intent(c,Result.class).putExtra("releaseCode",version),
       PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_MUTABLE);
     session.commit(callback.getIntentSender());
    }
@@ -228,7 +269,7 @@ public class Update extends Service {
     int id=intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID,-1);
     if(id>=0)try{c.getPackageManager().getPackageInstaller().abandonSession(id);}catch(RuntimeException ignored){}
    }
-   readyNotice(c);
+   readyNotice(c,intent.getLongExtra("releaseCode",0));
   }
  }
  static class Download {
@@ -236,6 +277,7 @@ public class Update extends Service {
  final Network network;
  final boolean automatic;
  volatile boolean cancelled;
+ long version;
  String stage="Проверка";
  Download(Context context,Network network,boolean automatic){
   this.context=context;this.network=network;this.automatic=automatic;
@@ -287,7 +329,7 @@ public class Update extends Service {
    JSONObject a=assets.getJSONObject(i);
    String name=a.getString("name");
    if(!name.matches("DrivePlayer-[0-9]+[.]apk"))continue;
-   long version=Long.parseLong(name.substring(12,name.length()-4));
+   version=Long.parseLong(name.substring(12,name.length()-4));
    if(version<=current(context).getLongVersionCode())return false;
    int size=a.getInt("size");
    String url=a.getString("browser_download_url");
@@ -333,6 +375,11 @@ public class Update extends Service {
  }
  public static class Install extends Activity {
   boolean asked;
+  @Override protected void onCreate(Bundle state){
+   super.onCreate(state);
+   long pending=prompts(this).getLong("pending",0);
+   if(pending>0)consumed(this,pending);
+  }
   protected void onResume(){
    super.onResume();
    try{

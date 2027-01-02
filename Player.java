@@ -330,7 +330,7 @@ public class Player extends Activity {
   window.getDecorView().setSystemUiVisibility(fullscreen?flags:View.SYSTEM_UI_FLAG_VISIBLE);
  }
  @Override public void onWindowFocusChanged(boolean focused){
-  super.onWindowFocusChanged(focused);if(focused)applyScreen(getWindow());
+  super.onWindowFocusChanged(focused);if(focused){applyScreen(getWindow());Update.showPending();}
  }
  void showPanel(Dialog panel){
   applyScreen(panel.getWindow());panel.show();applyScreen(panel.getWindow());
@@ -799,7 +799,7 @@ public class Player extends Activity {
    else if(i==2)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==3)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==4)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else if(i==5)label(line,"Обновить · v1.28",1,22,v->{d.dismiss();update();});
+   else if(i==5)label(line,"Обновить · v1.29",1,22,v->{d.dismiss();update();});
    else if(i==6)label(line,Update.autoEnabled(this)?"Автообновление по Wi-Fi · Вкл":"Автообновление по Wi-Fi · Выкл",1,21,v->{
     boolean enable=!Update.autoEnabled(this);
     getSharedPreferences("controls",0).edit().putBoolean("wifiUpdates",enable).apply();
@@ -970,7 +970,8 @@ public class Player extends Activity {
   if(engine.mp!=null&&!engine.want&&!engine.interrupted)engine.start();
  }
  protected void onStart(){super.onStart();HomeReturn.setVisible(true);visible=true;continuePlayback();ui.post(tick);}
- protected void onPause(){saveShade();if(engine!=null)engine.checkpoint();super.onPause();}
+ protected void onResume(){super.onResume();Update.resumed(this);}
+ protected void onPause(){Update.paused(this);saveShade();if(engine!=null)engine.checkpoint();super.onPause();}
  protected void onStop(){HomeReturn.setVisible(false);visible=false;ui.removeCallbacks(tick);if(engine!=null)engine.checkpoint();super.onStop();}
  protected void onDestroy(){if(engine!=null)engine.redraw=null;unbindService(connection);super.onDestroy();}
 }
