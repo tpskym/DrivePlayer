@@ -351,6 +351,16 @@ public class Player extends Activity {
   buildScreen();
   bindService(new Intent(this,Playback.class),connection,BIND_AUTO_CREATE);
  }
+ void addClock(LinearLayout row){
+  TextClock clock=new TextClock(this);
+  clock.setFormat12Hour("HH:mm");clock.setFormat24Hour("HH:mm");
+  clock.setTextColor(GREEN);clock.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+  clock.setGravity(Gravity.CENTER);clock.setIncludeFontPadding(false);
+  clock.setSingleLine(true);clock.setHorizontallyScrolling(false);
+  clock.setAutoSizeTextTypeUniformWithConfiguration(16,fit.font(36),1,2);
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(baseDp(fit.clock),-1);
+  int m=gap(4,2);lp.setMargins(m,m,m,m);row.addView(clock,lp);
+ }
  void buildScreen(){
   android.util.DisplayMetrics metrics=getResources().getDisplayMetrics();
   View content=findViewById(android.R.id.content);
@@ -375,7 +385,7 @@ public class Player extends Activity {
   folder.setCompoundDrawables(small(6,GREEN,32),null,null,null);folder.setCompoundDrawablePadding(dp(8));
   type(folder,23);
   float space=fit.spacer();
-  if(fit.split)r=row(main,.82f);
+  if(fit.split){addClock(r);r=row(main,.82f);}
   int button=fit.button,seekWidth=fit.seek;
   TextView pick=control(r,"Выбрать папку",1.12f,21,PANEL,v->showFolders());
   pick.setSingleLine(false);pick.setMaxLines(2);pick.setHorizontallyScrolling(false);
@@ -392,6 +402,7 @@ public class Player extends Activity {
   }),Math.min(button,Math.max(48,fit.px(58))),0);
   fixed(symbol(r,4,"Настройки",1,v->settings()),button,0);
   fixed(symbol(r,2,"Приложения",1,v->showApps()),button,0);
+  if(!fit.split)addClock(r);
   if(space>0)row(main,space);
   r=row(main,1.12f);
   fixed(symbol(r,-3,"Назад на 10 секунд",1,v->skip(-1)),seekWidth,0);
@@ -788,7 +799,7 @@ public class Player extends Activity {
    else if(i==2)label(line,homeSelected()?"Сменить лаунчер":"Лаунчер по умолчанию",1,22,v->{d.dismiss();chooseHome();});
    else if(i==3)label(line,"Плеер по умолчанию",1,22,v->{d.dismiss();defaults();});
    else if(i==4)label(line,"Управление громкостью",1,22,v->{d.dismiss();diagnostics();});
-   else if(i==5)label(line,"Обновить · v1.27",1,22,v->{d.dismiss();update();});
+   else if(i==5)label(line,"Обновить · v1.28",1,22,v->{d.dismiss();update();});
    else if(i==6)label(line,Update.autoEnabled(this)?"Автообновление по Wi-Fi · Вкл":"Автообновление по Wi-Fi · Выкл",1,21,v->{
     boolean enable=!Update.autoEnabled(this);
     getSharedPreferences("controls",0).edit().putBoolean("wifiUpdates",enable).apply();
@@ -958,8 +969,8 @@ public class Player extends Activity {
   engine.restorePaused=false;
   if(engine.mp!=null&&!engine.want&&!engine.interrupted)engine.start();
  }
- protected void onStart(){super.onStart();visible=true;continuePlayback();ui.post(tick);}
+ protected void onStart(){super.onStart();HomeReturn.setVisible(true);visible=true;continuePlayback();ui.post(tick);}
  protected void onPause(){saveShade();if(engine!=null)engine.checkpoint();super.onPause();}
- protected void onStop(){visible=false;ui.removeCallbacks(tick);if(engine!=null)engine.checkpoint();super.onStop();}
+ protected void onStop(){HomeReturn.setVisible(false);visible=false;ui.removeCallbacks(tick);if(engine!=null)engine.checkpoint();super.onStop();}
  protected void onDestroy(){if(engine!=null)engine.redraw=null;unbindService(connection);super.onDestroy();}
 }

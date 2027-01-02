@@ -7,7 +7,7 @@ final class ControlSize {
  static int migrate(int saved){
   return saved<=60?80:saved<100?90:saved<=100?100:saved<=115?110:120;
  }
- final int level,button,seek,moon,lines;
+ final int level,button,seek,moon,lines,clock;
  final boolean split,compact,showFolderIcon;
  final float unit,text;
  ControlSize(int width,int height,int percent){
@@ -23,7 +23,9 @@ final class ControlSize {
   button=Math.min(maxButton,Math.max(48,px(64)));
   seek=Math.min(Math.round(width*(split?.15f:.123f)),Math.max(48,px(76)));
   moon=Math.min(Math.round(width*.21f),px(76));
-  int free=width-2*px(10)-3*button-(split?8:10)*margin();
+  clock=Math.min(Math.round(width*(split?.34f:.19f)),Math.round(111*text));
+  int free=width-2*Math.round(spacing(10,3))-2*button-Math.min(button,Math.max(48,px(58)))
+    -(split?8:12)*margin()-(split?0:clock);
   float pick=split?free:free*1.12f/2.6f;
   compact=pick<82*text;
   showFolderIcon=pick>=215*text;

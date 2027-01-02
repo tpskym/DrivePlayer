@@ -27,6 +27,7 @@ public class Playback extends Service {
  void refresh(){if(redraw!=null)redraw.run();}
  public int onStartCommand(Intent intent,int flags,int id){
   String action=intent==null?null:intent.getAction();
+  if(intent==null)checkWake(true);
   if(intent==null&&mp==null){
    if(root==null){stopSelf();return START_NOT_STICKY;}
    restorePaused=redraw==null&&prefs.getBoolean("paused",false);
@@ -110,19 +111,26 @@ public class Playback extends Service {
   ui.removeCallbacks(periodicSave);
   if(ready&&want)ui.postDelayed(periodicSave,SAVE_INTERVAL_MS);
  }
- final Runnable returnToHome=()->HomeReturn.open(this);
+ boolean waitingForWake;
+ void checkWake(boolean restarted){
+  if(!getSystemService(PowerManager.class).isInteractive()){
+   waitingForWake|=restarted;
+   return;
+  }
+  long off=prefs.getLong("screenOffAt",-1);
+  prefs.edit().remove("screenOffAt").apply();
+  if(WakePolicy.shouldReturn(off,SystemClock.elapsedRealtime(),restarted||waitingForWake))
+   HomeReturn.schedule(this);
+  waitingForWake=false;
+ }
  final BroadcastReceiver screenOff=new BroadcastReceiver(){
   public void onReceive(Context context,Intent intent){
    String action=intent.getAction();
    if(Intent.ACTION_SCREEN_OFF.equals(action)||Intent.ACTION_SHUTDOWN.equals(action)){
-    ui.removeCallbacks(returnToHome);checkpoint();
+    HomeReturn.cancel();waitingForWake=false;checkpoint();
     prefs.edit().putLong("screenOffAt",SystemClock.elapsedRealtime()).apply();
    }else if(Intent.ACTION_SCREEN_ON.equals(action)){
-    long off=prefs.getLong("screenOffAt",-1);
-    prefs.edit().remove("screenOffAt").apply();
-    if(off>=0&&SystemClock.elapsedRealtime()-off>=10*60_000L){
-     ui.removeCallbacks(returnToHome);ui.postDelayed(returnToHome,1800);
-    }
+    checkWake(false);
    }
   }
  };
